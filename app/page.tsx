@@ -473,6 +473,12 @@ export default function Home() {
           <span className="live-badge"><i /> Live Coingecko data</span>
         </section>
 
+        {/* ---------- Search any token (primary action) ---------- */}
+        <section className="hero-search">
+          <TokenSearch onPick={backtestRow} busy={loading} />
+          <p className="dim hero-search-hint">Search any Solana token on Coingecko and backtest it instantly against your rules.</p>
+        </section>
+
         {/* ---------- Discovery ---------- */}
         <section className="block">
           <div className="block-head">
@@ -564,7 +570,6 @@ export default function Home() {
             </div>
           </details>
           <div className="run-row">
-            <TokenSearch onPick={backtestRow} busy={loading} />
             <button className="btn ghost" onClick={runDemo} disabled={loading}>
               {loading ? 'Running…' : 'Run demo universe'}
             </button>
@@ -1283,6 +1288,10 @@ background:var(--accent);box-shadow:0 4px 18px rgba(139,242,77,.3);}
 .search{position:relative;flex:1;min-width:280px;}
 .search > input{width:100%;background:var(--bg-elev);border:1px solid var(--border);border-radius:11px;color:var(--text);padding:12px 15px;font-size:15px;outline:none;}
 .search > input:focus{border-color:var(--accent);}
+.hero-search{margin-bottom:40px;}
+.hero-search .search{width:100%;min-width:0;}
+.hero-search .search > input{padding:16px 18px;font-size:17px;border-radius:14px;box-shadow:0 2px 20px rgba(0,0,0,.25);}
+.hero-search-hint{margin-top:10px;}
 .search-pop{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:40;background:var(--bg-elev);border:1px solid var(--border-strong);border-radius:12px;box-shadow:0 12px 42px rgba(0,0,0,.55);overflow:hidden auto;max-height:340px;}
 .search-empty{padding:14px;color:var(--text-dim);font-size:13.5px;}
 .search-row{display:flex;align-items:center;gap:10px;width:100%;background:transparent;border:0;border-bottom:1px solid var(--border);color:var(--text);padding:10px 14px;cursor:pointer;text-align:left;font-size:14px;}
