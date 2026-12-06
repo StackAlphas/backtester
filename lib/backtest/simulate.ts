@@ -7,24 +7,17 @@ export interface CallInput {
   symbol: string | null;
   tokenAddress: string;
   poolAddress: string;
-  entryTs: number; // unix seconds (real alert time)
-  entryPrice: number; // recorded price at alert
-  entryLiquidityUsd: number; // recorded liquidity at alert
-  // Optional entry metrics for the entry-rule filter + funnel. <=0 / undefined = unknown (kept).
+  entryTs: number;
+  entryPrice: number;
+  entryLiquidityUsd: number;
   volume24hUsd?: number;
   holderCount?: number;
   top10Pct?: number;
   ageHoursAtEntry?: number;
 }
 
-const SELLABLE_IMPACT_CEILING = 0.9; // >=90% impact => effectively unsellable (rug)
+const SELLABLE_IMPACT_CEILING = 0.9;
 
-/**
- * Simulate one call over its real post-alert OHLCV. Exit rules mirror the live autopilot:
- * take-profit (full exit at 2x), stop-loss, trailing stop, else unresolved at window end.
- * Intrabar tie-break is conservative: if a stop and the take-profit both sit inside one
- * candle, we assume the stop filled first.
- */
 export function simulateCall(call: CallInput, candlesAll: Candle[], rules: RuleSet): TradeResult {
   const { entryPrice, entryTs, entryLiquidityUsd } = call;
   const horizon = entryTs + rules.maxHoldDays * 86_400;
@@ -62,7 +55,7 @@ export function simulateCall(call: CallInput, candlesAll: Candle[], rules: RuleS
 
   let peakHigh = entryPrice;
   let paperPeak = entryPrice;
-  let exitPrice = candles[candles.length - 1].close; // default: mark-to-last-close
+  let exitPrice = candles[candles.length - 1].close;
   let exitTs: number | null = candles[candles.length - 1].ts;
   let reason: ExitReason = 'unresolved';
 
@@ -70,12 +63,11 @@ export function simulateCall(call: CallInput, candlesAll: Candle[], rules: RuleS
     paperPeak = Math.max(paperPeak, c.high);
     const newPeak = Math.max(peakHigh, c.high);
     const trailPrice = newPeak * (1 - rules.trailPct / 100);
-    const stopLevel = Math.max(slPrice, trailPrice); // the higher stop is hit first on the way down
+    const stopLevel = Math.max(slPrice, trailPrice);
     const hitStop = c.low <= stopLevel;
     const hitTp = c.high >= tpPrice;
 
     if (hitStop) {
-      // conservative: stop wins ties with TP
       exitPrice = Math.min(stopLevel, c.open > 0 ? c.open : stopLevel);
       exitTs = c.ts;
       reason = stopLevel === trailPrice && trailPrice > slPrice ? 'trailing_stop' : 'stop_loss';
@@ -93,14 +85,12 @@ export function simulateCall(call: CallInput, candlesAll: Candle[], rules: RuleS
   const paperPeakMultiple = paperPeak / entryPrice;
   const grossMultiple = exitPrice / entryPrice;
 
-  // ----- fills (honesty layer) -----
   const entryFee = rules.tradeUsd * (rules.swapFeeBps / 10_000) + rules.fixedFeeUsd;
-  const entrySlipUsd = rules.tradeUsd * priceImpact(rules.tradeUsd, entryLiquidityUsd);
+  // Unknown entry liquidity: don't fabricate entry slippage (flagged via liquidityUnknown below).
+  const entrySlipUsd = entryLiquidityUsd > 0 ? rules.tradeUsd * priceImpact(rules.tradeUsd, entryLiquidityUsd) : 0;
   const tokensValueAtEntry = rules.tradeUsd - entryFee - entrySlipUsd;
 
   const exitVal = tokensValueAtEntry * grossMultiple;
-  // Real traded volume in the 6h before exit — a pool that has gone quiet/dead can't absorb the
-  // sell. Time-based (not candle-count) so it's consistent across minute and hour granularity.
   const EXIT_VOL_WINDOW_SEC = 6 * 3600;
   const exitWindowVolumeUsd = candles
     .filter((c) => c.ts <= (exitTs ?? 0) && c.ts > (exitTs ?? 0) - EXIT_VOL_WINDOW_SEC)
@@ -108,8 +98,6 @@ export function simulateCall(call: CallInput, candlesAll: Candle[], rules: RuleS
   const exLiq = exitLiquidity(entryLiquidityUsd, entryPrice, exitPrice, exitWindowVolumeUsd);
   const exitSlipFrac = priceImpact(exitVal, exLiq);
   const sellable = exitSlipFrac < SELLABLE_IMPACT_CEILING && exitVal > 0;
-  // Liquidity unknown => we don't model slippage (see priceImpact). Flag it so the result isn't
-  // mistaken for a confident fill; the Reality layer discounts these rather than trusting them.
   const liquidityUnknown = !(entryLiquidityUsd > 0);
 
   let proceeds: number;
@@ -120,7 +108,6 @@ export function simulateCall(call: CallInput, candlesAll: Candle[], rules: RuleS
     exitSlipUsd = exitVal * exitSlipFrac;
     proceeds = exitVal - exitFee - exitSlipUsd;
   } else {
-    // can't realistically exit — honeypot/rug reality
     reason = 'rug';
     exitSlipUsd = exitVal * (1 - rules.rugRecoveryFactor);
     proceeds = exitVal * rules.rugRecoveryFactor;
