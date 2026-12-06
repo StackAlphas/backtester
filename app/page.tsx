@@ -121,6 +121,7 @@ export default function Home() {
   const [tokens, setTokens] = useState<TokenRow[]>([]);
   const [tokenFeed, setTokenFeed] = useState<TokenFeed>('trending');
   const [tokensLoading, setTokensLoading] = useState(false);
+  const [tokenLive, setTokenLive] = useState(false);
 
   const [report, setReport] = useState<BacktestReport | null>(null);
   const [reportLabel, setReportLabel] = useState('');
@@ -220,19 +221,21 @@ export default function Home() {
 
   useEffect(() => { loadDiscovery(maxAge); }, [maxAge, loadDiscovery]);
 
-  const loadTokens = useCallback(async (feed: TokenFeed) => {
+  // Realtime token feed over SSE — the server streams updated rows every ~10s.
+  useEffect(() => {
     setTokensLoading(true);
-    try {
-      const r = await fetch(`${API}/api/tokens?feed=${feed}`);
-      const j = await r.json();
-      if (!j.error) setTokens(j.tokens ?? []);
-      track('token_explore', { feed });
-    } catch {} finally {
-      setTokensLoading(false);
-    }
-  }, [track]);
-
-  useEffect(() => { loadTokens(tokenFeed); }, [tokenFeed, loadTokens]);
+    setTokenLive(false);
+    const es = new EventSource(`/api/tokens/stream?feed=${tokenFeed}`);
+    es.onmessage = (e) => {
+      try {
+        const j = JSON.parse(e.data);
+        if (j.tokens) { setTokens(j.tokens); setTokensLoading(false); setTokenLive(true); }
+      } catch {}
+    };
+    es.onerror = () => setTokenLive(false); // EventSource auto-reconnects
+    track('token_explore', { feed: tokenFeed });
+    return () => es.close();
+  }, [tokenFeed, track]);
 
   const runBacktest = useCallback(
     async (body: Record<string, unknown>, label: string, rulesOverride?: RuleSet) => {
@@ -522,8 +525,8 @@ export default function Home() {
         <section className="block">
           <div className="block-head">
             <div>
-              <h2>Explore live tokens</h2>
-              <p className="dim">Real-time Solana tokens from Coingecko — pick any row to backtest it against your rules below.</p>
+              <h2>Explore live tokens {tokenLive && <span className="live-dot"><i /> live</span>}</h2>
+              <p className="dim">Real-time Solana tokens from Coingecko (streaming) — pick any row to backtest it against your rules below.</p>
             </div>
             <div className="pills">
               {(['new', 'trending', 'top'] as TokenFeed[]).map((f) => (
@@ -1389,6 +1392,8 @@ th{color:var(--text-faint);font-weight:500;font-size:12px;text-transform:upperca
 .coin-name{color:var(--text-faint);font-size:12px;max-width:120px;overflow:hidden;text-overflow:ellipsis;}
 .chip.chain{border-color:var(--border-strong);color:var(--text-dim);}
 .btn.xs{padding:6px 12px;font-size:12.5px;}
+.live-dot{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--good);font-weight:650;text-transform:uppercase;letter-spacing:.05em;}
+.live-dot i{width:7px;height:7px;border-radius:50%;background:var(--good);box-shadow:0 0 8px var(--good);animation:pulse 1.6s infinite;}
 tr.clickable{cursor:pointer;}
 tr.clickable:hover td{background:var(--bg-elev2);}
 .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.62);backdrop-filter:blur(3px);z-index:50;display:grid;place-items:center;padding:20px;}

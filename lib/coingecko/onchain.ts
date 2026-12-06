@@ -292,14 +292,14 @@ export class CoingeckoOnchain {
 
   /** Rich token rows for the explorer table (new / trending / top-by-volume), with base-token
    *  symbol + image resolved from the included relationships. */
-  async tokenList(feed: TokenFeed, page = 1): Promise<TokenRow[]> {
+  async tokenList(feed: TokenFeed, page = 1, ttlMs: number = TTL.feed): Promise<TokenRow[]> {
     const path =
       feed === 'trending'
         ? `/onchain/networks/${NETWORK}/trending_pools?include=base_token&page=${page}`
         : feed === 'top'
         ? `/onchain/pools/megafilter?networks=${NETWORK}&sort=h24_volume_usd_desc&include=base_token&page=${page}`
         : `/onchain/networks/${NETWORK}/new_pools?include=base_token&page=${page}`;
-    const j = await this.getJson(path, { ttlMs: TTL.feed });
+    const j = await this.getJson(path, { ttlMs });
     const inc = new Map<string, any>();
     for (const i of j?.included ?? []) inc.set(i.id, i);
     const now = Date.now();
