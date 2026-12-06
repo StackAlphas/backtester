@@ -108,6 +108,9 @@ export function simulateCall(call: CallInput, candlesAll: Candle[], rules: RuleS
   const exLiq = exitLiquidity(entryLiquidityUsd, entryPrice, exitPrice, exitWindowVolumeUsd);
   const exitSlipFrac = priceImpact(exitVal, exLiq);
   const sellable = exitSlipFrac < SELLABLE_IMPACT_CEILING && exitVal > 0;
+  // Liquidity unknown => we don't model slippage (see priceImpact). Flag it so the result isn't
+  // mistaken for a confident fill; the Reality layer discounts these rather than trusting them.
+  const liquidityUnknown = !(entryLiquidityUsd > 0);
 
   let proceeds: number;
   let exitFee = 0;
@@ -138,5 +141,6 @@ export function simulateCall(call: CallInput, candlesAll: Candle[], rules: RuleS
     slippageUsd: entrySlipUsd + exitSlipUsd,
     pnlUsd,
     sellable,
+    note: liquidityUnknown ? 'entry liquidity unknown — slippage not modeled' : undefined,
   };
 }

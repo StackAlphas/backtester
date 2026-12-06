@@ -32,9 +32,10 @@ export async function GET(req: Request) {
   const mint = sp.get('mint');
   let spec: UniverseSpec | undefined;
   if (mint) {
-    const basisRaw = sp.get('basis') ?? 'earliest';
-    let basis: EntryBasis = { kind: 'earliest' };
-    if (basisRaw.startsWith('ago')) basis = { kind: 'ago', days: Number(basisRaw.slice(3)) || 7 };
+    const basisRaw = sp.get('basis') ?? 'ago14';
+    let basis: EntryBasis = { kind: 'ago', days: 14 };
+    if (basisRaw === 'earliest') basis = { kind: 'earliest' };
+    else if (basisRaw.startsWith('ago')) basis = { kind: 'ago', days: Number(basisRaw.slice(3)) || 14 };
     spec = { kind: 'token-list', items: [{ mint, pool: sp.get('pool') ?? undefined }], basis };
   }
   return handle(parseRules(obj), Number.isFinite(limit) ? limit : 40, spec);

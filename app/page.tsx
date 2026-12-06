@@ -278,13 +278,13 @@ export default function Home() {
 
   const backtestToken = (s: Survivor) =>
     runBacktest(
-      { universe: { kind: 'token-list', items: [{ mint: s.mint, pool: s.poolAddress, symbol: s.symbol }], basis: { kind: 'earliest' } } },
+      { universe: { kind: 'token-list', items: [{ mint: s.mint, pool: s.poolAddress, symbol: s.symbol }] } },
       `${s.symbol} · live`
     );
 
   const backtestRow = (t: TokenRow) =>
     runBacktest(
-      { universe: { kind: 'token-list', items: [{ mint: t.mint, pool: t.poolAddress, symbol: t.symbol }], basis: { kind: 'earliest' } } },
+      { universe: { kind: 'token-list', items: [{ mint: t.mint, pool: t.poolAddress, symbol: t.symbol }] } },
       `${t.symbol} · live`
     );
 
@@ -432,7 +432,7 @@ export default function Home() {
     num('hold', 'maxHoldDays'); num('size', 'tradeUsd'); num('fee', 'swapFeeBps');
     const t = sp.get('t');
     if (t) {
-      runBacktest({ universe: { kind: 'token-list', items: [{ mint: t, pool: sp.get('pool') || undefined }], basis: { kind: 'earliest' } } }, `${t.slice(0, 6)}… · shared`, r);
+      runBacktest({ universe: { kind: 'token-list', items: [{ mint: t, pool: sp.get('pool') || undefined }] } }, `${t.slice(0, 6)}… · shared`, r);
     } else if (sp.get('demo')) {
       runBacktest({ universe: { kind: 'snapshot' }, limit: 40 }, 'Demo universe · shared', r);
     } else {

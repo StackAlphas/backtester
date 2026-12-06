@@ -35,7 +35,10 @@ export class TokenListSource implements UniverseSource {
 
   constructor(opts: TokenListOptions) {
     this.items = opts.items.filter((i) => i.mint || i.pool);
-    this.basis = opts.basis ?? { kind: 'earliest' };
+    // Default to a recent entry, not the token's genesis candle. "Buy the first-ever candle and
+    // hold" is nonsensical for established tokens/stocks (it tests the post-launch pump-and-fade),
+    // so it made almost everything show a loss. 'earliest' is still available for full-history runs.
+    this.basis = opts.basis ?? { kind: 'ago', days: 14 };
   }
 
   async calls(opts: UniverseQuery = {}): Promise<CallInput[]> {
@@ -62,9 +65,12 @@ export class TokenListSource implements UniverseSource {
     const pools = await coingecko.poolsForToken(item.mint);
     if (pools.length === 0) return null;
 
-    const pool =
-      (item.pool && pools.find((p) => p.poolAddress === item.pool)) ||
-      [...pools].sort((a, b) => b.liquidityUsd - a.liquidityUsd)[0];
+    const deepest = [...pools].sort((a, b) => b.liquidityUsd - a.liquidityUsd)[0];
+    const pinned = item.pool ? pools.find((p) => p.poolAddress === item.pool) : undefined;
+    // Honor a pinned pool only if it isn't materially thinner than the token's deepest pool. Feed
+    // rows (megafilter/stocks) sometimes point at a near-empty pool; backtesting that pool charges
+    // fabricated slippage and tanks every result. Fall back to the real (deepest) market instead.
+    const pool = pinned && pinned.liquidityUsd >= deepest.liquidityUsd * 0.5 ? pinned : deepest;
     if (!pool?.poolAddress) return null;
 
     // Daily history gives us the token's lifespan + a price at the entry time.
@@ -78,9 +84,12 @@ export class TokenListSource implements UniverseSource {
     else entryTs = this.basis.ts;
     entryTs = Math.max(entryTs, firstTs);
 
-    // Entry price = the daily candle covering entryTs (open), else the earliest open.
-    const atOrBefore = [...daily].reverse().find((c) => c.ts <= entryTs) ?? daily[0];
-    const entryPrice = atOrBefore.open > 0 ? atOrBefore.open : atOrBefore.close;
+    // Entry price = the typical price ((H+L+C)/3) of the daily candle covering entryTs. The raw
+    // open of a pool's first candle is frequently a launch artifact (orders of magnitude off the
+    // real price), which poisoned the baseline; the typical price is robust to that.
+    const entryCandle = [...daily].reverse().find((c) => c.ts <= entryTs) ?? daily[0];
+    const typical = (entryCandle.high + entryCandle.low + entryCandle.close) / 3;
+    const entryPrice = typical > 0 ? typical : entryCandle.close > 0 ? entryCandle.close : entryCandle.open;
     if (!(entryPrice > 0)) return null;
 
     return {

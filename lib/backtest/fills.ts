@@ -7,9 +7,15 @@ import type { RuleSet } from './types';
  */
 
 /** Price impact of trading `tradeUsd` into a pool whose total reserve is `liquidityUsd`.
- *  Constant-product approximation on the quote side (~half the reserve). Returns a fraction. */
+ *  Constant-product approximation on the quote side (~half the reserve). Returns a fraction 0..1.
+ *
+ *  Unknown liquidity (<=0) returns 0: we have no basis to model impact, so we do NOT fabricate a
+ *  cost. The previous `Math.max(liquidityUsd*0.5, 1)` floor treated an unknown pool as ~$1, which
+ *  charged ~98% slippage on a normal trade and made every strategy look like a near-total loss
+ *  regardless of price action. Callers flag the unknown-liquidity case for the Reality Score. */
 export function priceImpact(tradeUsd: number, liquidityUsd: number): number {
-  const quoteReserve = Math.max(liquidityUsd * 0.5, 1);
+  if (!(liquidityUsd > 0) || !(tradeUsd > 0)) return 0;
+  const quoteReserve = liquidityUsd * 0.5; // > 0 here, so no fabricated floor needed
   return tradeUsd / (quoteReserve + tradeUsd); // 0..1
 }
 
