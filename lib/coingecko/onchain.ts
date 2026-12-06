@@ -74,6 +74,24 @@ export interface MegafilterOpts {
   page?: number;
 }
 
+/** A rich token row for the explorer table (price, changes, volume, FDV, age). */
+export interface TokenRow {
+  poolAddress: string;
+  mint: string;
+  symbol: string;
+  name: string;
+  imageUrl: string | null;
+  priceUsd: number;
+  priceChange1hPct: number;
+  priceChange24hPct: number;
+  volume24hUsd: number;
+  fdvUsd: number;
+  liquidityUsd: number;
+  uniqueTraders24h: number;
+  ageDays: number | null;
+}
+export type TokenFeed = 'new' | 'trending' | 'top';
+
 /** One swap by a wallet — for the execution-quality report. */
 export interface WalletTrade {
   poolAddress: string;
@@ -270,6 +288,43 @@ export class CoingeckoOnchain {
   async newPools(page = 1): Promise<PoolSummary[]> {
     const j = await this.getJson(`/onchain/networks/${NETWORK}/new_pools?page=${page}`, { ttlMs: TTL.feed });
     return (j?.data ?? []).map((p: any) => this.parsePoolSummary(p));
+  }
+
+  /** Rich token rows for the explorer table (new / trending / top-by-volume), with base-token
+   *  symbol + image resolved from the included relationships. */
+  async tokenList(feed: TokenFeed, page = 1): Promise<TokenRow[]> {
+    const path =
+      feed === 'trending'
+        ? `/onchain/networks/${NETWORK}/trending_pools?include=base_token&page=${page}`
+        : feed === 'top'
+        ? `/onchain/pools/megafilter?networks=${NETWORK}&sort=h24_volume_usd_desc&include=base_token&page=${page}`
+        : `/onchain/networks/${NETWORK}/new_pools?include=base_token&page=${page}`;
+    const j = await this.getJson(path, { ttlMs: TTL.feed });
+    const inc = new Map<string, any>();
+    for (const i of j?.included ?? []) inc.set(i.id, i);
+    const now = Date.now();
+    return (j?.data ?? [])
+      .map((p: any) => {
+        const a = p.attributes ?? {};
+        const baseId: string = p.relationships?.base_token?.data?.id ?? '';
+        const tok = inc.get(baseId)?.attributes ?? {};
+        return {
+          poolAddress: a.address ?? '',
+          mint: baseId.replace(/^solana_/, ''),
+          symbol: tok.symbol ?? (a.name ?? '').split(' / ')[0] ?? '',
+          name: tok.name ?? a.name ?? '',
+          imageUrl: tok.image_url && tok.image_url !== 'missing.png' ? tok.image_url : null,
+          priceUsd: parseFloat(a.base_token_price_usd ?? '0') || 0,
+          priceChange1hPct: parseFloat(a.price_change_percentage?.h1 ?? '0') || 0,
+          priceChange24hPct: parseFloat(a.price_change_percentage?.h24 ?? '0') || 0,
+          volume24hUsd: parseFloat(a.volume_usd?.h24 ?? '0') || 0,
+          fdvUsd: parseFloat(a.fdv_usd ?? '0') || 0,
+          liquidityUsd: parseFloat(a.reserve_in_usd ?? '0') || 0,
+          uniqueTraders24h: Number(a.transactions?.h24?.unique_traders ?? 0) || 0,
+          ageDays: a.pool_created_at ? (now - new Date(a.pool_created_at).getTime()) / 86_400_000 : null,
+        } as TokenRow;
+      })
+      .filter((r: TokenRow) => r.poolAddress && r.mint);
   }
 
   /**

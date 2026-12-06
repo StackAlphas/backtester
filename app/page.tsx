@@ -73,6 +73,22 @@ const compact = (n: number) =>
 // Same-origin API by default (single Next app). Set NEXT_PUBLIC_API_URL to point at a separate API.
 const API = process.env.NEXT_PUBLIC_API_URL ?? '';
 
+const fmtPrice = (n: number) => (n >= 1 ? `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : `$${n > 0 ? n.toPrecision(3) : '0'}`);
+const fmtAge = (days: number | null) => {
+  if (days == null) return '—';
+  const h = days * 24;
+  if (h < 1) return `${Math.max(1, Math.round(h * 60))}m`;
+  if (h < 24) return `${Math.round(h)}h`;
+  return days < 10 ? `${days.toFixed(1)}d` : `${Math.round(days)}d`;
+};
+
+type TokenFeed = 'new' | 'trending' | 'top';
+interface TokenRow {
+  poolAddress: string; mint: string; symbol: string; name: string; imageUrl: string | null;
+  priceUsd: number; priceChange1hPct: number; priceChange24hPct: number;
+  volume24hUsd: number; fdvUsd: number; liquidityUsd: number; uniqueTraders24h: number; ageDays: number | null;
+}
+
 function downloadFile(name: string, content: string, type: string) {
   const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);
@@ -101,6 +117,10 @@ export default function Home() {
   const [disco, setDisco] = useState<DiscoveryResult | null>(null);
   const [discoLoading, setDiscoLoading] = useState(false);
   const [discoErr, setDiscoErr] = useState<string | null>(null);
+
+  const [tokens, setTokens] = useState<TokenRow[]>([]);
+  const [tokenFeed, setTokenFeed] = useState<TokenFeed>('trending');
+  const [tokensLoading, setTokensLoading] = useState(false);
 
   const [report, setReport] = useState<BacktestReport | null>(null);
   const [reportLabel, setReportLabel] = useState('');
@@ -201,6 +221,20 @@ export default function Home() {
 
   useEffect(() => { loadDiscovery(maxAge); }, [maxAge, loadDiscovery]);
 
+  const loadTokens = useCallback(async (feed: TokenFeed) => {
+    setTokensLoading(true);
+    try {
+      const r = await fetch(`${API}/api/tokens?feed=${feed}`);
+      const j = await r.json();
+      if (!j.error) setTokens(j.tokens ?? []);
+      track('token_explore', { feed });
+    } catch {} finally {
+      setTokensLoading(false);
+    }
+  }, [track]);
+
+  useEffect(() => { loadTokens(tokenFeed); }, [tokenFeed, loadTokens]);
+
   const runBacktest = useCallback(
     async (body: Record<string, unknown>, label: string, rulesOverride?: RuleSet) => {
       const useRules = rulesOverride ?? rules;
@@ -235,6 +269,12 @@ export default function Home() {
     runBacktest(
       { universe: { kind: 'token-list', items: [{ mint: s.mint, pool: s.poolAddress, symbol: s.symbol }], basis: { kind: 'earliest' } } },
       `${s.symbol} · live`
+    );
+
+  const backtestRow = (t: TokenRow) =>
+    runBacktest(
+      { universe: { kind: 'token-list', items: [{ mint: t.mint, pool: t.poolAddress, symbol: t.symbol }], basis: { kind: 'earliest' } } },
+      `${t.symbol} · live`
     );
 
   const backtestCustom = () => {
@@ -480,6 +520,24 @@ export default function Home() {
               )}
             </>
           )}
+        </section>
+
+        {/* ---------- Explore new tokens ---------- */}
+        <section className="block">
+          <div className="block-head">
+            <div>
+              <h2>Explore live tokens</h2>
+              <p className="dim">Real-time Solana tokens from Coingecko — pick any row to backtest it against your rules below.</p>
+            </div>
+            <div className="pills">
+              {(['new', 'trending', 'top'] as TokenFeed[]).map((f) => (
+                <button key={f} className={`pill ${f === tokenFeed ? 'on' : ''}`} onClick={() => setTokenFeed(f)}>
+                  {f === 'top' ? 'Top volume' : f}
+                </button>
+              ))}
+            </div>
+          </div>
+          <TokenExplorer tokens={tokens} loading={tokensLoading} onBacktest={backtestRow} busy={loading} />
         </section>
 
         {/* ---------- Your strategy ---------- */}
@@ -915,6 +973,52 @@ function ExecPanel({ exec }: { exec: ExecReport }) {
   );
 }
 
+function TokenExplorer({ tokens, loading, onBacktest, busy }: { tokens: TokenRow[]; loading: boolean; onBacktest: (t: TokenRow) => void; busy: boolean }) {
+  if (loading && tokens.length === 0) return <div className="card"><p className="muted">Loading live tokens…</p></div>;
+  if (!tokens.length) return <div className="card"><p className="muted">No tokens right now — try another feed.</p></div>;
+  return (
+    <div className="card tex">
+      <div className="tex-wrap">
+        <table className="tex-table">
+          <thead>
+            <tr>
+              <th className="n">#</th><th>Coin</th><th className="n">Price</th><th>Chain</th>
+              <th className="n">1h</th><th className="n">24h</th><th className="n">24h Vol</th><th className="n">FDV</th><th className="n">Age</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {tokens.map((t, i) => (
+              <tr key={t.poolAddress}>
+                <td className="n dim">{i + 1}</td>
+                <td>
+                  <div className="coin">
+                    {t.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={t.imageUrl} alt="" width={22} height={22} loading="lazy" />
+                    ) : (
+                      <span className="coin-ph">{(t.symbol || '?').slice(0, 1)}</span>
+                    )}
+                    <span className="coin-sym">{t.symbol || t.name}</span>
+                    <span className="coin-name">{t.name}</span>
+                  </div>
+                </td>
+                <td className="n">{fmtPrice(t.priceUsd)}</td>
+                <td><span className="chip chain">Solana</span></td>
+                <td className={`n ${t.priceChange1hPct >= 0 ? 'good' : 'bad'}`}>{t.priceChange1hPct >= 0 ? '▲' : '▼'} {Math.abs(t.priceChange1hPct).toFixed(1)}%</td>
+                <td className={`n ${t.priceChange24hPct >= 0 ? 'good' : 'bad'}`}>{t.priceChange24hPct >= 0 ? '▲' : '▼'} {Math.abs(t.priceChange24hPct).toFixed(1)}%</td>
+                <td className="n">{compact(t.volume24hUsd)}</td>
+                <td className="n">{compact(t.fdvUsd)}</td>
+                <td className="n dim">{fmtAge(t.ageDays)}</td>
+                <td><button className="btn primary xs" disabled={busy} onClick={() => onBacktest(t)}>Backtest</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function SweepHeatmap({ sweep, onPick }: { sweep: SweepResult; onPick: (c: SweepCell) => void }) {
   const maxAbs = Math.max(1, ...sweep.cells.map((c) => Math.abs(c.totalPnlUsd)));
   const cellFor = (tp: number, sl: number) => sweep.cells.find((c) => c.tpPct === tp && c.slPct === sl);
@@ -1207,6 +1311,20 @@ th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--border);wh
 th{color:var(--text-faint);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.04em;}
 .num{text-align:right;font-variant-numeric:tabular-nums;}
 .chip{font-size:12.5px;border:1px solid currentColor;border-radius:999px;padding:2px 9px;}
+.tex-wrap{overflow-x:auto;}
+.tex-table{width:100%;border-collapse:collapse;font-size:13.5px;min-width:760px;}
+.tex-table th,.tex-table td{padding:11px 12px;border-bottom:1px solid var(--border);white-space:nowrap;text-align:left;}
+.tex-table th{color:var(--text-faint);font-weight:500;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;}
+.tex-table td.n,.tex-table th.n{text-align:right;font-variant-numeric:tabular-nums;font-family:var(--mono);}
+.tex-table td.dim{color:var(--text-dim);}
+.tex-table tbody tr:hover td{background:var(--bg-elev2);}
+.coin{display:flex;align-items:center;gap:9px;}
+.coin img{width:22px;height:22px;border-radius:50%;object-fit:cover;background:var(--bg);flex:0 0 auto;}
+.coin-ph{width:22px;height:22px;border-radius:50%;background:var(--bg-elev2);display:inline-flex;align-items:center;justify-content:center;font-size:11px;color:var(--text-dim);flex:0 0 auto;}
+.coin-sym{font-weight:650;}
+.coin-name{color:var(--text-faint);font-size:12px;max-width:120px;overflow:hidden;text-overflow:ellipsis;}
+.chip.chain{border-color:var(--border-strong);color:var(--text-dim);}
+.btn.xs{padding:6px 12px;font-size:12.5px;}
 tr.clickable{cursor:pointer;}
 tr.clickable:hover td{background:var(--bg-elev2);}
 .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.62);backdrop-filter:blur(3px);z-index:50;display:grid;place-items:center;padding:20px;}
