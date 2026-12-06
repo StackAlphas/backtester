@@ -12,7 +12,7 @@ signature, no payment, no Actions/Blinks.
 ## Target state
 
 - **Sign-in with Solana** (wallet signature) as the auth primitive — no email/passwords. Fits a
-  Solana product and doubles as the identity for saved runs ([07](../planned/07-persistence-data-model.md)).
+  Solana product and doubles as the identity for saved runs ([07](../ongoing/07-persistence-data-model.md)).
 - **Wallet execution-quality report** (`WalletSwapsSource`, [01](../implemented/01-universe-sources.md)): a
   connected wallet's real past swaps become the universe; compare each fill to the market price at
   that moment and total the hidden slippage cost. This reuses the existing fill engine and is the

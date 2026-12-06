@@ -104,25 +104,23 @@ Docs are filed in `implemented/`, `ongoing/`, and `planned/` folders by build st
 | 08 | [Auth & Solana wallet](implemented/08-auth-solana-wallet.md) | **Sign-in with Solana** (Ed25519, dependency-free) + **wallet execution-quality report**. *Stretch: Blink.* |
 | 09 | [Testing & validation](implemented/09-testing-validation.md) | Vitest + 17 tests; V1–V5 probes; **E1 fixed**; findings E1/E2 logged. |
 | 10 | [Discovery leaderboard](implemented/10-discovery-leaderboard.md) | Live screener + `/api/discovery` + UI board with check log, realtime. |
+| 11 | [Sessions & activity tracking](implemented/11-sessions-activity-tracking.md) | **Consent-first session capture: full IP + precise geo (browser prompt), activity events — encrypted at rest (AES-GCM), file-backed, internal view `ADMIN_TOKEN`-gated.** |
 | 12 | [UX & delight](implemented/12-ux-and-delight.md) | Play/Pro, Reality Score, Reality Check reveal, single-trade replay, **shareable OG result card**. |
 
 ### 🚧 Ongoing — mostly built, external tasks remain
 | # | Module | Built so far / next |
 |---|---|---|
+| 07 | [Persistence & data model](ongoing/07-persistence-data-model.md) | **File-backed store (`.data/`) for sessions/events/runs** done. **Next: swap for durable Neon/KV; saved-run `/r/<id>` view.** |
 | 13 | [Submission & judging readiness](ongoing/13-submission-and-judging.md) | **Submission README + passing production build** done. **Next (your tasks): demo video, live deploy, screenshots.** |
 
-### 📋 Planned — not started
-| # | Module | |
-|---|---|---|
-| 07 | [Persistence & data model](planned/07-persistence-data-model.md) | durable cache + saved runs (needs a DB / `DATABASE_URL`) |
-| 11 | [Sessions & activity tracking](planned/11-sessions-activity-tracking.md) | full IP + precise geo (deliberately **out of the hackathon cut**) |
+*(No modules left in `planned/` — every module is implemented or ongoing.)*
 
 ---
 
 ## Cross-cutting decisions (locked)
 
 - **Persistence:** reuse **Neon/Postgres** (already in the stack) for saved runs + OHLCV cache.
-  Add a hot KV layer only if needed later. → [07](planned/07-persistence-data-model.md)
+  Add a hot KV layer only if needed later. → [07](ongoing/07-persistence-data-model.md)
 - **Hosting/limits:** Vercel function timeout caps big universes. M0 stays synchronous with a
   universe cap (≤50 tokens); M1 moves large runs to **streamed/background** execution. → [05](implemented/05-api-layer.md)
 - **Auth:** **Sign-in with Solana** (wallet signature), not email — fits the product and feeds
@@ -133,7 +131,7 @@ Docs are filed in `implemented/`, `ongoing/`, and `planned/` folders by build st
   **full IP** (server-side) and **precise browser lat/lng** (permission prompt), coarse edge geo as
   denial fallback. Because this is the high-sensitivity combination: **explicit consent, encryption
   at rest, access-controlled/audited reads, and a defined retention window** are part of the build,
-  not afterthoughts. → [11](planned/11-sessions-activity-tracking.md)
+  not afterthoughts. → [11](implemented/11-sessions-activity-tracking.md)
 
 ## Validation — ✅ all three probed live 2026-12-05 (details in [09](implemented/09-testing-validation.md))
 

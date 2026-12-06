@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_RULESET } from '@/lib/ruleset';
 import type { BacktestReport, RuleSet, TradeResult } from '@/lib/backtest/types';
 
@@ -119,6 +119,8 @@ export default function Home() {
   const [exec, setExec] = useState<ExecReport | null>(null);
   const [execLoading, setExecLoading] = useState(false);
   const [drill, setDrill] = useState<TradeResult | null>(null);
+  const [consent, setConsent] = useState<'granted' | 'denied' | null>(null);
+  const consentRef = useRef(false);
 
   useEffect(() => {
     const saved = typeof localStorage !== 'undefined' && localStorage.getItem('mode');
@@ -129,6 +131,57 @@ export default function Home() {
     try { localStorage.setItem('mode', m); } catch {}
   };
 
+  // ---- Consent-gated analytics (sessions, IP, precise geo, activity events) ----
+  const track = useCallback((type: string, payload?: Record<string, unknown>) => {
+    if (!consentRef.current) return;
+    try {
+      fetch('/api/events', { method: 'POST', headers: { 'content-type': 'application/json' }, keepalive: true, body: JSON.stringify({ type, payload }) });
+    } catch {}
+  }, []);
+
+  const requestGeo = useCallback(() => {
+    if (!consentRef.current || typeof navigator === 'undefined' || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        fetch('/api/geo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }) }).catch(() => {});
+      },
+      () => {},
+      { enableHighAccuracy: true, timeout: 10_000 }
+    );
+  }, []);
+
+  const bootstrapSession = useCallback(async () => {
+    try { await fetch('/api/session', { method: 'POST' }); } catch {}
+  }, []);
+
+  const acceptConsent = useCallback(async () => {
+    try { localStorage.setItem('analytics-consent', 'granted'); } catch {}
+    consentRef.current = true;
+    setConsent('granted');
+    await bootstrapSession();
+    requestGeo();
+    track('page_view');
+  }, [bootstrapSession, requestGeo, track]);
+
+  const declineConsent = useCallback(() => {
+    try { localStorage.setItem('analytics-consent', 'denied'); } catch {}
+    setConsent('denied');
+  }, []);
+
+  useEffect(() => {
+    let saved: string | null = null;
+    try { saved = localStorage.getItem('analytics-consent'); } catch {}
+    if (saved === 'granted') {
+      consentRef.current = true;
+      setConsent('granted');
+      bootstrapSession();
+      requestGeo();
+      track('page_view');
+    } else if (saved === 'denied') {
+      setConsent('denied');
+    }
+  }, [bootstrapSession, requestGeo, track]);
+
   const loadDiscovery = useCallback(async (age: MaxAge) => {
     setDiscoLoading(true);
     setDiscoErr(null);
@@ -137,12 +190,13 @@ export default function Home() {
       const j = await r.json();
       if (j.error) throw new Error(j.error);
       setDisco(j);
+      track('discovery_view', { maxAge: age });
     } catch (e) {
       setDiscoErr(e instanceof Error ? e.message : 'discovery failed');
     } finally {
       setDiscoLoading(false);
     }
-  }, []);
+  }, [track]);
 
   useEffect(() => { loadDiscovery(maxAge); }, [maxAge, loadDiscovery]);
 
@@ -164,6 +218,7 @@ export default function Home() {
         const j = await r.json();
         if (j.error) throw new Error(j.error);
         setReport(j);
+        track('backtest_run', { universe: (body.universe as { kind?: string } | undefined)?.kind ?? 'snapshot', tp: useRules.tpPct, sl: useRules.slPct });
         if (typeof document !== 'undefined')
           setTimeout(() => document.getElementById('report')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
       } catch (e) {
@@ -172,7 +227,7 @@ export default function Home() {
         setLoading(false);
       }
     },
-    [rules]
+    [rules, track]
   );
 
   const backtestToken = (s: Survivor) =>
@@ -242,6 +297,7 @@ export default function Home() {
       if (j.wallet) {
         setWallet(j.wallet);
         try { localStorage.setItem('wallet', j.wallet); } catch {}
+        track('wallet_connect');
       } else setErr(j.error || 'sign-in failed');
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'wallet connection cancelled');
@@ -277,6 +333,7 @@ export default function Home() {
 
   const shareCard = () => {
     if (!report) return;
+    track('share');
     const p = new URLSearchParams({
       score: String(realityScore),
       paper: report.meanPaperPeak.toFixed(2),
@@ -597,6 +654,22 @@ export default function Home() {
         </footer>
       </main>
       {drill && report && <TradeDrill trade={drill} ruleSet={report.ruleSet} onClose={() => setDrill(null)} />}
+      {consent === null && <ConsentBanner onAccept={acceptConsent} onDecline={declineConsent} />}
+    </div>
+  );
+}
+
+function ConsentBanner({ onAccept, onDecline }: { onAccept: () => void; onDecline: () => void }) {
+  return (
+    <div className="consent">
+      <div className="consent-text">
+        We record anonymous usage to improve the product — a session tied to your <b>IP address</b> and,
+        only if you allow the browser prompt, your <b>precise location</b>. Stored encrypted; never sold.
+      </div>
+      <div className="consent-actions">
+        <button className="btn ghost sm" onClick={onDecline}>Decline</button>
+        <button className="btn primary sm" onClick={onAccept}>Accept</button>
+      </div>
     </div>
   );
 }
@@ -1124,6 +1197,10 @@ tr.clickable:hover td{background:var(--bg-elev2);}
 .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.62);backdrop-filter:blur(3px);z-index:50;display:grid;place-items:center;padding:20px;}
 .modal{background:var(--bg-elev);border:1px solid var(--border-strong);border-radius:var(--r-lg);max-width:720px;width:100%;padding:22px;position:relative;}
 .modal-close{position:absolute;top:14px;right:14px;background:var(--bg-elev2);border:1px solid var(--border);color:var(--text-dim);border-radius:8px;width:30px;height:30px;cursor:pointer;}
+.consent{position:fixed;left:16px;right:16px;bottom:16px;z-index:60;margin:0 auto;max-width:720px;display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--bg-elev);border:1px solid var(--border-strong);border-radius:14px;padding:14px 18px;box-shadow:0 10px 40px rgba(0,0,0,.5);}
+.consent-text{font-size:13px;color:var(--text-dim);line-height:1.5;flex:1;min-width:260px;}
+.consent-text b{color:var(--text);}
+.consent-actions{display:flex;gap:8px;}
 .tile-value,.score-num,.sv-chg,.sv-sym,.heat-cell b,.rb-v,.num,.sv-stats,.score-num span{font-family:var(--mono);}
 .block-head h2{display:flex;align-items:center;gap:9px;}
 .block-head h2::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--accent);box-shadow:0 0 10px rgba(139,242,77,.55);flex:0 0 auto;}

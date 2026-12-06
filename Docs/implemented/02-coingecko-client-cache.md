@@ -18,7 +18,7 @@ the cost driver and the latency driver, and it won't survive multiple users.
 
 - A **persisted OHLCV cache** so repeated runs are instant and cheap, and we stay inside rate
   limits. Keyed by `pool + timeframe + aggregate + window`. Backed by Neon/Postgres
-  (see [07](../planned/07-persistence-data-model.md)); optional KV hot layer later.
+  (see [07](../ongoing/07-persistence-data-model.md)); optional KV hot layer later.
 - **Entry-price integrity check** as a first-class client helper (fixes the `priceAtAlert` ≈ 14×
   `priceUsd` smell; see [09](../implemented/09-testing-validation.md)).
 - **Minute-timeframe** fetching wired for intrabar fills ([03](../implemented/03-simulation-engine.md)).
@@ -68,7 +68,7 @@ the cost driver and the latency driver, and it won't survive multiple users.
 
 - **Cache store = Neon/Postgres** (already in the stack). One table `ohlcv_cache` keyed by
   `(pool, timeframe, aggregate, window_start, window_end)`, value = candle array (jsonb) +
-  fetched_at. → [07](../planned/07-persistence-data-model.md)
+  fetched_at. → [07](../ongoing/07-persistence-data-model.md)
 - **Key stays server-only.** Never `NEXT_PUBLIC_`, never shipped to the browser (already true;
   keep it true through the cache/BYO-key work).
 - Historical windows are **immutable** → cache indefinitely; only the live tail is re-fetched.

@@ -50,7 +50,7 @@ and never leaves the system to third parties without need.)
 - **Session bootstrap:** Next.js **middleware** issues the session cookie on first request and
   captures IP/geo from edge headers into a short-lived request context.
 - **Session store:** a `session` row upserted on first load; `last_seen_at` bumped on activity
-  ([07](../planned/07-persistence-data-model.md)).
+  ([07](../ongoing/07-persistence-data-model.md)).
 - **Event ingestion:** `POST /api/events` with `{ sessionId, type, payload }`; the **server**
   stamps IP/geo/time (never trust client-sent IP/geo). Batched + `sendBeacon` from the client so
   it's cheap and survives navigation. ([05](../implemented/05-api-layer.md))
@@ -69,7 +69,7 @@ Keep payloads small and **free of secrets** (never log the Coingecko key or raw 
 
 - [ ] `[M0]` Session-bootstrap middleware: issue session/visitor cookies, capture **full IP** +
       edge coarse geo.
-- [ ] `[M0]` `session` table + upsert on first load ([07](../planned/07-persistence-data-model.md)).
+- [ ] `[M0]` `session` table + upsert on first load ([07](../ongoing/07-persistence-data-model.md)).
 - [ ] `[M1]` **Precise geolocation flow:** request `navigator.geolocation` behind the consent
       step; on `granted`, POST lat/lng/accuracy to the server (stamped onto the session); on
       `denied`, record `geo_permission=denied` and keep the coarse edge geo. Re-prompt policy
@@ -86,7 +86,7 @@ Keep payloads small and **free of secrets** (never log the Coingecko key or raw 
 - New: `middleware.ts`, `lib/sessions/{context,store,geo}.ts`, `lib/analytics/{client,events}.ts`,
   `app/api/events/route.ts`
 - Edit: [`app/api/backtest/route.ts`](../../app/api/backtest/route.ts) and the discovery route
-  (server-side event logging), [07](../planned/07-persistence-data-model.md) schema
+  (server-side event logging), [07](../ongoing/07-persistence-data-model.md) schema
 
 > **Next.js 16 note:** per [AGENTS.md](../../AGENTS.md), confirm the **middleware** API + how edge
 > geo/IP headers are exposed in this version against `node_modules/next/dist/docs/` before writing.

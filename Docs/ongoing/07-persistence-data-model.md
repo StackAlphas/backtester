@@ -77,7 +77,7 @@ CREATE INDEX event_session_idx ON event (session_id, created_at);
 
 > **Retention & security:** full `ip` + precise geo (`lat/lng`) are **encrypted at rest** and read
 > only by the authenticated analytics view. A scheduled job purges raw `ip`, precise geo, and old
-> `event` rows past the configured window ([11](../planned/11-sessions-activity-tracking.md)); long-term keep
+> `event` rows past the configured window ([11](../implemented/11-sessions-activity-tracking.md)); long-term keep
 > only aggregates. IP/geo are **never** returned to clients or included in permalinks.
 
 ## Tasks
@@ -86,8 +86,8 @@ CREATE INDEX event_session_idx ON event (session_id, created_at);
       layer (plain `pg` / `postgres.js`) — no heavy ORM.
 - [ ] `[M0]` `ohlcv_cache` table + read/write used by [02](../implemented/02-coingecko-client-cache.md).
 - [ ] `[M0]` Cache-eviction policy: historical windows immutable; trailing window short TTL.
-- [ ] `[M0]` `session` table + upsert on first load ([11](../planned/11-sessions-activity-tracking.md)).
-- [ ] `[M1]` `event` table + retention job (purge raw IP/events past window) ([11](../planned/11-sessions-activity-tracking.md)).
+- [ ] `[M0]` `session` table + upsert on first load ([11](../implemented/11-sessions-activity-tracking.md)).
+- [ ] `[M1]` `event` table + retention job (purge raw IP/events past window) ([11](../implemented/11-sessions-activity-tracking.md)).
 - [ ] `[M2]` `saved_run` table + `/r/<id>` view route ([05](../implemented/05-api-layer.md)).
 - [ ] `[M2]` Associate saved runs with the signed-in wallet ([08](../implemented/08-auth-solana-wallet.md)).
 - [ ] Ops: migrations checked into the repo; never commit `DATABASE_URL` or keys.

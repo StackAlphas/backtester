@@ -42,3 +42,6 @@ next-env.d.ts
 
 # allow the example env to be committed (submission requirement)
 !.env.example
+
+# local session/analytics store (never commit)
+.data/

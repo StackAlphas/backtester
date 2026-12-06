@@ -86,7 +86,7 @@ banked." This is the honesty thesis applied to discovery — a real differentiat
   survivor-adjusted performance, (5) take top 5, (6) attach the per-coin check log.
 - Feeds a **`DiscoverySource`** adapter so a discovered coin flows straight into the backtester's
   `UniverseSource` ([01](../implemented/01-universe-sources.md)) — one honesty engine, shared cache ([02](../implemented/02-coingecko-client-cache.md)).
-- Results are **cacheable/snapshotable** per window+date ([07](../planned/07-persistence-data-model.md)) so the
+- Results are **cacheable/snapshotable** per window+date ([07](../ongoing/07-persistence-data-model.md)) so the
   daily/weekly boards are cheap and shareable, and the leaderboard the judges see is reproducible.
 
 ## Tasks
