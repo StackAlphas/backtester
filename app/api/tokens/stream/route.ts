@@ -4,7 +4,7 @@ export const maxDuration = 300;
 
 // Realtime token feed over Server-Sent Events: the server re-fetches the live Coingecko feed on an
 // interval and pushes updates to the client, which updates the table in realtime (EventSource).
-const FEEDS: TokenFeed[] = ['new', 'trending', 'top'];
+const FEEDS: TokenFeed[] = ['new', 'trending', 'top', 'stocks'];
 const INTERVAL_MS = 10_000;
 
 export async function GET(req: Request) {

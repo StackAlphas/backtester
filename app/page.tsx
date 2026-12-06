@@ -63,6 +63,14 @@ const ENTRY_FIELDS: { key: keyof RuleSet; label: string; hint: string }[] = [
   { key: 'maxAgeHours', label: 'Max age', hint: 'h' },
 ];
 const AGES: MaxAge[] = ['24h', '7d', '2w', '1m'];
+type TokenTab = 'survivors' | TokenFeed;
+const TOKEN_TABS: { k: TokenTab; label: string }[] = [
+  { k: 'survivors', label: 'Survivors' },
+  { k: 'trending', label: 'Trending' },
+  { k: 'new', label: 'New' },
+  { k: 'top', label: 'Top volume' },
+  { k: 'stocks', label: 'Stocks' },
+];
 
 const fmtX = (n: number) => `${n.toFixed(2)}×`;
 const fmtPct = (n: number) => `${(n * 100).toFixed(0)}%`;
@@ -82,7 +90,7 @@ const fmtAge = (days: number | null) => {
   return days < 10 ? `${days.toFixed(1)}d` : `${Math.round(days)}d`;
 };
 
-type TokenFeed = 'new' | 'trending' | 'top';
+type TokenFeed = 'new' | 'trending' | 'top' | 'stocks';
 interface TokenRow {
   poolAddress: string; mint: string; symbol: string; name: string; imageUrl: string | null;
   priceUsd: number; priceChange1hPct: number; priceChange24hPct: number;
@@ -119,7 +127,7 @@ export default function Home() {
   const [discoErr, setDiscoErr] = useState<string | null>(null);
 
   const [tokens, setTokens] = useState<TokenRow[]>([]);
-  const [tokenFeed, setTokenFeed] = useState<TokenFeed>('trending');
+  const [tokenTab, setTokenTab] = useState<TokenTab>('trending');
   const [tokensLoading, setTokensLoading] = useState(false);
   const [tokenLive, setTokenLive] = useState(false);
 
@@ -221,11 +229,12 @@ export default function Home() {
 
   useEffect(() => { loadDiscovery(maxAge); }, [maxAge, loadDiscovery]);
 
-  // Realtime token feed over SSE — the server streams updated rows every ~10s.
+  // Realtime token feed over SSE — the server streams updated rows every ~10s (feed tabs only).
   useEffect(() => {
+    if (tokenTab === 'survivors') return;
     setTokensLoading(true);
     setTokenLive(false);
-    const es = new EventSource(`/api/tokens/stream?feed=${tokenFeed}`);
+    const es = new EventSource(`/api/tokens/stream?feed=${tokenTab}`);
     es.onmessage = (e) => {
       try {
         const j = JSON.parse(e.data);
@@ -233,9 +242,9 @@ export default function Home() {
       } catch {}
     };
     es.onerror = () => setTokenLive(false); // EventSource auto-reconnects
-    track('token_explore', { feed: tokenFeed });
+    track('token_explore', { feed: tokenTab });
     return () => es.close();
-  }, [tokenFeed, track]);
+  }, [tokenTab, track]);
 
   const runBacktest = useCallback(
     async (body: Record<string, unknown>, label: string, rulesOverride?: RuleSet) => {
@@ -525,61 +534,58 @@ export default function Home() {
           </div>
         </section>
 
-        {/* ---------- Discovery ---------- */}
+        {/* ---------- Tokens (unified picker: survivors + live feeds + stocks) ---------- */}
         <section className="block">
           <div className="block-head">
             <div>
-              <h2>Top survivors</h2>
+              <h2>Tokens {tokenTab !== 'survivors' && tokenLive && <span className="live-dot"><i /> live</span>}</h2>
               <p className="dim">
-                Live memecoins no older than your window, with 1,000+ real 24h traders, that aren&apos;t rugs.
+                {tokenTab === 'survivors'
+                  ? 'Live memecoins that actually survived (1,000+ 24h traders, not a rug) — pick any to backtest.'
+                  : tokenTab === 'stocks'
+                  ? 'Tokenized stocks (xStocks) on Solana — backtest equities like any token.'
+                  : 'Real-time Solana tokens from Coingecko (streaming) — click any row to backtest against your rules.'}
               </p>
             </div>
-            <div className="pills">
-              {AGES.map((a) => (
-                <button key={a} className={`pill ${a === maxAge ? 'on' : ''}`} onClick={() => setMaxAge(a)}>{a}</button>
+            <div className="pills token-tabs">
+              {TOKEN_TABS.map((t) => (
+                <button key={t.k} className={`pill ${tokenTab === t.k ? 'on' : ''}`} onClick={() => setTokenTab(t.k)}>{t.label}</button>
               ))}
             </div>
           </div>
 
-          {discoLoading && <div className="skeleton-row">{[0, 1, 2].map((i) => <div key={i} className="skeleton" />)}</div>}
-          {discoErr && <p className="error">Discovery error: {discoErr}</p>}
-          {disco && !discoLoading && (
+          {tokenTab === 'survivors' ? (
             <>
-              <p className="dim scan-line">
-                Scanned <b>{disco.scanned}</b> live pools · <b>{disco.qualified}</b> qualified · top {disco.top.length}
-              </p>
-              {disco.top.length === 0 ? (
-                <div className="empty">
-                  Nothing cleared every check for this window right now — that scarcity is the honest
-                  signal. Try a longer max age.
-                </div>
-              ) : (
-                <div className="cards">
-                  {disco.top.map((s) => (
-                    <SurvivorCard key={s.poolAddress} s={s} onBacktest={() => backtestToken(s)} busy={loading} />
-                  ))}
-                </div>
+              <div className="pills ages">
+                {AGES.map((a) => (
+                  <button key={a} className={`pill ${a === maxAge ? 'on' : ''}`} onClick={() => setMaxAge(a)}>{a}</button>
+                ))}
+              </div>
+              {discoLoading && <div className="skeleton-row">{[0, 1, 2].map((i) => <div key={i} className="skeleton" />)}</div>}
+              {discoErr && <p className="error">Discovery error: {discoErr}</p>}
+              {disco && !discoLoading && (
+                <>
+                  <p className="dim scan-line">
+                    Scanned <b>{disco.scanned}</b> live pools · <b>{disco.qualified}</b> qualified · top {disco.top.length}
+                  </p>
+                  {disco.top.length === 0 ? (
+                    <div className="empty">
+                      Nothing cleared every check for this window right now — that scarcity is the honest
+                      signal. Try a longer max age.
+                    </div>
+                  ) : (
+                    <div className="cards">
+                      {disco.top.map((s) => (
+                        <SurvivorCard key={s.poolAddress} s={s} onBacktest={() => backtestToken(s)} busy={loading} />
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
             </>
+          ) : (
+            <TokenExplorer tokens={tokens} loading={tokensLoading} onBacktest={backtestRow} busy={loading} />
           )}
-        </section>
-
-        {/* ---------- Explore new tokens ---------- */}
-        <section className="block">
-          <div className="block-head">
-            <div>
-              <h2>Explore live tokens {tokenLive && <span className="live-dot"><i /> live</span>}</h2>
-              <p className="dim">Real-time Solana tokens from Coingecko (streaming) — pick any row to backtest it against your rules below.</p>
-            </div>
-            <div className="pills">
-              {(['new', 'trending', 'top'] as TokenFeed[]).map((f) => (
-                <button key={f} className={`pill ${f === tokenFeed ? 'on' : ''}`} onClick={() => setTokenFeed(f)}>
-                  {f === 'top' ? 'Top volume' : f}
-                </button>
-              ))}
-            </div>
-          </div>
-          <TokenExplorer tokens={tokens} loading={tokensLoading} onBacktest={backtestRow} busy={loading} />
         </section>
 
         {wallet && (
@@ -1249,6 +1255,9 @@ background:var(--accent);box-shadow:0 4px 18px rgba(139,242,77,.3);}
 .pills{display:flex;gap:6px;background:var(--bg-elev);border:1px solid var(--border);border-radius:999px;padding:4px;}
 .pill{border:0;background:transparent;color:var(--text-dim);font-size:14.5px;font-weight:550;padding:8px 17px;border-radius:999px;cursor:pointer;transition:.15s;}
 .pill.on{background:var(--accent);color:var(--accent-ink);font-weight:650;}
+.pill{text-transform:capitalize;}
+.ages{margin-bottom:16px;}
+.token-tabs{flex-wrap:wrap;}
 
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px;}
 .card{background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--r-lg);padding:20px;transition:border-color .2s,transform .2s;}

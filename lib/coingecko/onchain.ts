@@ -90,7 +90,7 @@ export interface TokenRow {
   uniqueTraders24h: number;
   ageDays: number | null;
 }
-export type TokenFeed = 'new' | 'trending' | 'top';
+export type TokenFeed = 'new' | 'trending' | 'top' | 'stocks';
 
 /** One swap by a wallet — for the execution-quality report. */
 export interface WalletTrade {
@@ -293,6 +293,8 @@ export class CoingeckoOnchain {
   /** Rich token rows for the explorer table (new / trending / top-by-volume), with base-token
    *  symbol + image resolved from the included relationships. */
   async tokenList(feed: TokenFeed, page = 1, ttlMs: number = TTL.feed): Promise<TokenRow[]> {
+    // Tokenized stocks (xStocks) on Solana come from the pool search, deduped per token.
+    if (feed === 'stocks') return this.searchTokens('xStock', ttlMs, 40);
     const path =
       feed === 'trending'
         ? `/onchain/networks/${NETWORK}/trending_pools?include=base_token&page=${page}`
@@ -330,12 +332,12 @@ export class CoingeckoOnchain {
   }
 
   /** Search any Solana token by name/symbol/address → one row per token (best-liquidity pool). */
-  async searchTokens(query: string): Promise<TokenRow[]> {
+  async searchTokens(query: string, ttlMs = 30_000, limit = 12): Promise<TokenRow[]> {
     const q = query.trim();
     if (!q) return [];
     const j = await this.getJson(
       `/onchain/search/pools?query=${encodeURIComponent(q)}&network=${NETWORK}&include=base_token`,
-      { ttlMs: 30_000 }
+      { ttlMs }
     );
     const inc = new Map<string, any>();
     for (const i of j?.included ?? []) inc.set(i.id, i);
@@ -347,7 +349,7 @@ export class CoingeckoOnchain {
       const prev = best.get(row.mint);
       if (!prev || row.liquidityUsd > prev.liquidityUsd) best.set(row.mint, row);
     }
-    return [...best.values()].sort((a, b) => b.liquidityUsd - a.liquidityUsd).slice(0, 12);
+    return [...best.values()].sort((a, b) => b.liquidityUsd - a.liquidityUsd).slice(0, limit);
   }
 
   /**

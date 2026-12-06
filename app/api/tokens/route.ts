@@ -3,7 +3,7 @@ import { coingecko, type TokenFeed } from '@/lib/coingecko/onchain';
 
 export const maxDuration = 60;
 
-const FEEDS: TokenFeed[] = ['new', 'trending', 'top'];
+const FEEDS: TokenFeed[] = ['new', 'trending', 'top', 'stocks'];
 
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
