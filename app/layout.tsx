@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Stack Alpha Backtester — honest Solana strategy validation",
+  title: "Stack Alpha Backtester: honest Solana strategy validation",
   description:
     "Survivorship-bias-free backtester: replays real scanner calls over Coingecko onchain history, including dead pools, with honest fees and slippage.",
 };

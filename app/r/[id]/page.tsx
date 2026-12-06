@@ -102,10 +102,10 @@ function Table({ trades }: { trades: TradeResult[] }) {
           {rows.map((t) => (
             <tr key={t.id}>
               <td>{t.symbol || t.tokenAddress.slice(0, 6)}</td>
-              <td className="n">{t.candles ? fmtX(t.paperPeakMultiple) : '—'}</td>
-              <td className="n">{t.candles ? fmtX(t.realizedMultiple) : '—'}</td>
+              <td className="n">{t.candles ? fmtX(t.paperPeakMultiple) : '-'}</td>
+              <td className="n">{t.candles ? fmtX(t.realizedMultiple) : '-'}</td>
               <td>{t.exitReason.replace('_', ' ')}{!t.sellable && t.candles ? ' ⚠' : ''}</td>
-              <td className={`n ${t.pnlUsd >= 0 ? 'good' : 'bad'}`}>{t.candles ? fmtUsd(t.pnlUsd) : '—'}</td>
+              <td className={`n ${t.pnlUsd >= 0 ? 'good' : 'bad'}`}>{t.candles ? fmtUsd(t.pnlUsd) : '-'}</td>
             </tr>
           ))}
         </tbody>

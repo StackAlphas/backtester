@@ -141,6 +141,6 @@ export function simulateCall(call: CallInput, candlesAll: Candle[], rules: RuleS
     slippageUsd: entrySlipUsd + exitSlipUsd,
     pnlUsd,
     sellable,
-    note: liquidityUnknown ? 'entry liquidity unknown — slippage not modeled' : undefined,
+    note: liquidityUnknown ? 'entry liquidity unknown: slippage not modeled' : undefined,
   };
 }

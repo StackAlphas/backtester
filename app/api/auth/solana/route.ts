@@ -10,7 +10,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'bad request' }, { status: 400 });
   }
   if (!messageIsFresh(message)) {
-    return NextResponse.json({ error: 'message expired — try again' }, { status: 400 });
+    return NextResponse.json({ error: 'message expired. Try again' }, { status: 400 });
   }
   const ok = await verifyWalletSignature(pubkey, message, signature);
   if (!ok) return NextResponse.json({ error: 'signature verification failed' }, { status: 401 });

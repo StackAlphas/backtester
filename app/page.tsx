@@ -89,7 +89,7 @@ const API = process.env.NEXT_PUBLIC_API_URL ?? '';
 
 const fmtPrice = (n: number) => (n >= 1 ? `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : `$${n > 0 ? n.toPrecision(3) : '0'}`);
 const fmtAge = (days: number | null) => {
-  if (days == null) return '—';
+  if (days == null) return '-';
   const h = days * 24;
   if (h < 1) return `${Math.max(1, Math.round(h * 60))}m`;
   if (h < 24) return `${Math.round(h)}h`;
@@ -235,7 +235,7 @@ export default function Home() {
 
   useEffect(() => { loadDiscovery(maxAge); }, [maxAge, loadDiscovery]);
 
-  // Realtime token feed over SSE — the server streams updated rows every ~10s (feed tabs only).
+  // Realtime token feed over SSE: the server streams updated rows every ~10s (feed tabs only).
   useEffect(() => {
     if (tokenTab === 'survivors') return;
     setTokensLoading(true);
@@ -326,7 +326,7 @@ export default function Home() {
   const connectWallet = async () => {
     const provider = (window as unknown as { solana?: any }).solana;
     if (!provider) {
-      setErr('No Solana wallet detected — install Phantom or Backpack.');
+      setErr('No Solana wallet detected. Install Phantom or Backpack.');
       return;
     }
     setWalletBusy(true);
@@ -535,11 +535,11 @@ export default function Home() {
 
         {/* ---------- Main stage ---------- */}
         <section className="stage">
-          {/* Step 2 — pick a token */}
+          {/* Step 2: pick a token */}
           <div className="stage-pick">
             <div className="step">Step 2 · Pick a token</div>
             <TokenSearch onPick={backtestRow} busy={loading} />
-            <p className="dim sm">Search any Solana token, or browse the live feeds below — click any to backtest it instantly against your rules.</p>
+            <p className="dim sm">Search any Solana token, or browse the live feeds below. Click any to backtest it instantly against your rules.</p>
           </div>
 
           {err && <p className="error">Error: {err}</p>}
@@ -548,7 +548,7 @@ export default function Home() {
             <div className="result-loading"><span className="spinner" /> Replaying real pool history with honest fees &amp; slippage…</div>
           )}
 
-          {/* Step 3 — result (focal point) */}
+          {/* Step 3: result (focal point) */}
           {!loading && report && (
             <section className="panel result" id="report">
               <div className="panel-head">
@@ -635,7 +635,7 @@ export default function Home() {
               <span className="live-badge"><i /> Live Coingecko data</span>
               <h1>See what you&apos;d <em>actually</em> have banked.</h1>
               <p>
-                Most Solana backtests lie — the losers quietly vanish. This one replays real pool history,
+                Most Solana backtests lie: the losers quietly vanish. This one replays real pool history,
                 including tokens that have since died, and charges honest fees, slippage, and a sellability
                 haircut. Pick any token above to run your first honest backtest.
               </p>
@@ -649,10 +649,10 @@ export default function Home() {
                 <h2>Browse tokens {tokenTab !== 'survivors' && tokenLive && <span className="live-dot"><i /> live</span>}</h2>
                 <p className="dim sm">
                   {tokenTab === 'survivors'
-                    ? 'Live memecoins that actually survived (1,000+ 24h traders, not a rug) — pick any to backtest.'
+                    ? 'Live memecoins that actually survived (1,000+ 24h traders, not a rug). Pick any to backtest.'
                     : tokenTab === 'stocks'
-                    ? 'Tokenized stocks (xStocks) on Solana — backtest equities like any token.'
-                    : 'Real-time Solana tokens from Coingecko (streaming) — click any row to backtest.'}
+                    ? 'Tokenized stocks (xStocks) on Solana. Backtest equities like any token.'
+                    : 'Real-time Solana tokens from Coingecko (streaming). Click any row to backtest.'}
                 </p>
               </div>
               <div className="pills token-tabs">
@@ -678,7 +678,7 @@ export default function Home() {
                     </p>
                     {disco.top.length === 0 ? (
                       <div className="empty">
-                        Nothing cleared every check for this window right now — that scarcity is the honest signal. Try a longer max age.
+                        Nothing cleared every check for this window right now. That scarcity is the honest signal. Try a longer max age.
                       </div>
                     ) : (
                       <div className="cards">
@@ -700,7 +700,7 @@ export default function Home() {
               <div className="panel-head">
                 <div>
                   <h2>Your execution quality</h2>
-                  <p className="dim sm">Your recent swaps vs the market price at each fill — the hidden cost of slippage, the same honesty lens on your own trades.</p>
+                  <p className="dim sm">Your recent swaps vs the market price at each fill: the hidden cost of slippage, the same honesty lens on your own trades.</p>
                 </div>
                 <button className="btn ghost sm" onClick={analyzeExec} disabled={execLoading}>{execLoading ? 'Analyzing…' : 'Analyze my swaps'}</button>
               </div>
@@ -713,7 +713,7 @@ export default function Home() {
               <div className="panel-head">
                 <div>
                   <h2>Robustness sweep</h2>
-                  <p className="dim sm">Median realized across take-profit × stop-loss on the demo universe. A good strategy shows a broad green region, not one lucky cell — click any cell to apply it.</p>
+                  <p className="dim sm">Median realized across take-profit × stop-loss on the demo universe. A good strategy shows a broad green region, not one lucky cell. Click any cell to apply it.</p>
                 </div>
               </div>
               <SweepHeatmap sweep={sweep} onPick={applyCell} />
@@ -722,7 +722,7 @@ export default function Home() {
 
           <footer className="page-foot">
             Market data by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">Coingecko</a>.
-            Not financial advice — results show methodology, not a recommendation.
+            Not financial advice. Results show methodology, not a recommendation.
           </footer>
         </section>
       </main>
@@ -737,7 +737,7 @@ function ConsentBanner({ onAccept, onDecline }: { onAccept: () => void; onDeclin
   return (
     <div className="consent">
       <div className="consent-text">
-        We record anonymous usage to improve the product — a session tied to your <b>IP address</b> and,
+        We record anonymous usage to improve the product: a session tied to your <b>IP address</b> and,
         only if you allow the browser prompt, your <b>precise location</b>. Stored encrypted; never sold.
       </div>
       <div className="consent-actions">
@@ -894,7 +894,7 @@ function RealityScore({ score, paper, real, delta }: { score: number; paper: num
         </div>
         <div className="reality-delta">
           Survivorship gap <b className="tone-bad">{delta >= 0 ? '−' : '+'}{Math.abs(delta).toFixed(2)}×</b>
-          <span className="dim"> — the difference the chart never shows you</span>
+          <span className="dim"> (the difference the chart never shows you)</span>
         </div>
       </div>
     </div>
@@ -914,7 +914,7 @@ function SurvivorCard({ s, onBacktest, busy }: { s: Survivor; onBacktest: () => 
         <span className={`sv-chg ${up ? 'good' : 'bad'}`}>{up ? '+' : ''}{s.priceChange24hPct.toFixed(1)}%</span>
       </div>
       <div className="sv-stats">
-        <span>{s.ageDays != null ? `${s.ageDays.toFixed(1)}d` : '—'}</span>
+        <span>{s.ageDays != null ? `${s.ageDays.toFixed(1)}d` : '-'}</span>
         <span>{s.uniqueTraders24h.toLocaleString()} traders</span>
         <span>{compact(s.liquidityUsd)}</span>
         {s.gtScore != null && <span>GT {s.gtScore.toFixed(0)}</span>}
@@ -1038,7 +1038,7 @@ function TokenSearch({ onPick, busy }: { onPick: (t: TokenRow) => void; busy: bo
 
 function TokenExplorer({ tokens, loading, onBacktest, busy }: { tokens: TokenRow[]; loading: boolean; onBacktest: (t: TokenRow) => void; busy: boolean }) {
   if (loading && tokens.length === 0) return <div className="card"><p className="muted">Loading live tokens…</p></div>;
-  if (!tokens.length) return <div className="card"><p className="muted">No tokens right now — try another feed.</p></div>;
+  if (!tokens.length) return <div className="card"><p className="muted">No tokens right now. Try another feed.</p></div>;
   return (
     <div className="card tex">
       <div className="tex-wrap">
@@ -1107,9 +1107,9 @@ function SweepHeatmap({ sweep, onPick }: { sweep: SweepResult; onPick: (c: Sweep
                     className={`heat-cell ${best ? 'best' : ''}`}
                     style={{ background: c ? color(c.totalPnlUsd) : 'transparent' }}
                     onClick={() => c && onPick(c)}
-                    title={c ? `TP ${tp}% / SL ${sl}% — win ${(c.winRate * 100).toFixed(0)}%, median ${c.medianRealized.toFixed(2)}×, ${fmtUsd(c.totalPnlUsd)}` : ''}
+                    title={c ? `TP ${tp}% / SL ${sl}%: win ${(c.winRate * 100).toFixed(0)}%, median ${c.medianRealized.toFixed(2)}×, ${fmtUsd(c.totalPnlUsd)}` : ''}
                   >
-                    <b>{c ? `${c.medianRealized.toFixed(2)}×` : '—'}</b>
+                    <b>{c ? `${c.medianRealized.toFixed(2)}×` : '-'}</b>
                     <span>{c ? fmtUsd(c.totalPnlUsd) : ''}</span>
                   </button>
                 );
@@ -1169,7 +1169,7 @@ function Scatter({ trades }: { trades: TradeResult[] }) {
       {trades.map((t) => (
         <circle key={t.id} cx={x(t.paperPeakMultiple)} cy={y(Math.max(0, t.realizedMultiple))} r={5}
           fill={EXIT_COLOR[t.exitReason] ?? 'var(--accent)'} fillOpacity={0.9} stroke="var(--bg-elev)" strokeWidth={1.5}>
-          <title>{(t.symbol || t.tokenAddress.slice(0, 6))} — paper {fmtX(t.paperPeakMultiple)}, realized {fmtX(t.realizedMultiple)} ({t.exitReason}{t.sellable ? '' : ', unsellable'})</title>
+          <title>{(t.symbol || t.tokenAddress.slice(0, 6))}: paper {fmtX(t.paperPeakMultiple)}, realized {fmtX(t.realizedMultiple)} ({t.exitReason}{t.sellable ? '' : ', unsellable'})</title>
         </circle>
       ))}
     </svg>
@@ -1197,12 +1197,12 @@ function TradeTable({ trades, onSelect }: { trades: TradeResult[]; onSelect?: (t
           {rows.map((t) => (
             <tr key={t.id} className={onSelect && t.candles ? 'clickable' : ''} onClick={() => onSelect && t.candles && onSelect(t)}>
               <td>{t.symbol || t.tokenAddress.slice(0, 6)}</td>
-              <td className="num">{t.candles ? fmtX(t.paperPeakMultiple) : '—'}</td>
-              <td className="num">{t.candles ? fmtX(t.realizedMultiple) : '—'}</td>
+              <td className="num">{t.candles ? fmtX(t.paperPeakMultiple) : '-'}</td>
+              <td className="num">{t.candles ? fmtX(t.realizedMultiple) : '-'}</td>
               <td><span className="chip" style={{ color: EXIT_COLOR[t.exitReason] }}>{t.exitReason.replace('_', ' ')}{!t.sellable && t.candles ? ' ⚠' : ''}</span></td>
-              <td className="num">{t.candles ? fmtUsd(t.feeUsd) : '—'}</td>
-              <td className="num">{t.candles ? fmtUsd(t.slippageUsd) : '—'}</td>
-              <td className={`num ${t.pnlUsd >= 0 ? 'good' : 'bad'}`}>{t.candles ? fmtUsd(t.pnlUsd) : '—'}</td>
+              <td className="num">{t.candles ? fmtUsd(t.feeUsd) : '-'}</td>
+              <td className="num">{t.candles ? fmtUsd(t.slippageUsd) : '-'}</td>
+              <td className={`num ${t.pnlUsd >= 0 ? 'good' : 'bad'}`}>{t.candles ? fmtUsd(t.pnlUsd) : '-'}</td>
             </tr>
           ))}
         </tbody>
