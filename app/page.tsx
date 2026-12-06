@@ -969,16 +969,16 @@ function TokenSearch({ onPick, busy }: { onPick: (t: TokenRow) => void; busy: bo
 
   useEffect(() => {
     const t = q.trim();
-    if (t.length < 2) { setResults([]); return; }
+    if (t.length < 1) { setResults([]); setOpen(false); return; }
     setLoading(true);
+    setOpen(true);
     const id = setTimeout(async () => {
       try {
         const r = await fetch(`${API}/api/tokens/search?q=${encodeURIComponent(t)}`);
         const j = await r.json();
         setResults(j.tokens ?? []);
-        setOpen(true);
       } catch {} finally { setLoading(false); }
-    }, 300);
+    }, 140);
     return () => clearTimeout(id);
   }, [q]);
 
@@ -996,9 +996,9 @@ function TokenSearch({ onPick, busy }: { onPick: (t: TokenRow) => void; busy: bo
         placeholder="Search any Solana token (name or symbol)…"
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        onFocus={() => results.length > 0 && setOpen(true)}
+        onFocus={() => q.trim().length >= 1 && setOpen(true)}
       />
-      {open && q.trim().length >= 2 && (
+      {open && q.trim().length >= 1 && (
         <div className="search-pop">
           {loading && <div className="search-empty">Searching…</div>}
           {!loading && results.length === 0 && <div className="search-empty">No tokens found.</div>}
