@@ -45,3 +45,5 @@ next-env.d.ts
 
 # local session/analytics store (never commit)
 .data/
+backtest-investigation.csv
+investigate.out.txt
