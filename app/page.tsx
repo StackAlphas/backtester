@@ -71,6 +71,12 @@ const TOKEN_TABS: { k: TokenTab; label: string }[] = [
   { k: 'top', label: 'Top volume' },
   { k: 'stocks', label: 'Stocks' },
 ];
+// One-click starting points so users don't face six blank number fields.
+const PRESETS: { k: string; hint: string; r: Partial<RuleSet> }[] = [
+  { k: 'Safer', hint: 'tighter stops, shorter hold', r: { tpPct: 50, slPct: 15, trailPct: 25, maxHoldDays: 7 } },
+  { k: 'Balanced', hint: 'a sensible default', r: { tpPct: 100, slPct: 25, trailPct: 40, maxHoldDays: 14 } },
+  { k: 'Degen', hint: 'let winners run', r: { tpPct: 400, slPct: 70, trailPct: 90, maxHoldDays: 14 } },
+];
 
 const fmtX = (n: number) => `${n.toFixed(2)}×`;
 const fmtPct = (n: number) => `${(n * 100).toFixed(0)}%`;
@@ -445,75 +451,58 @@ export default function Home() {
     ? Math.max(0, Math.min(100, Math.round((report.meanRealizedMultiple / report.meanPaperPeak) * 100)))
     : 0;
 
+  const strategySummary = `TP ${rules.tpPct}% · SL ${rules.slPct}% · ${rules.maxHoldDays}d · $${rules.tradeUsd}`;
+
   return (
     <div className={`root ${mode}`}>
       <style>{CSS}</style>
       <div className="bg-orbs" aria-hidden />
-      <main className="wrap">
-        <header className="head">
-          <div className="brand">
-            <div className="logo">◇</div>
-            <div>
-              <div className="brand-name">Stack Alpha</div>
-              <div className="brand-tag">Honest Solana backtesting</div>
-            </div>
-          </div>
-          <div className="head-right">
-            {wallet ? (
-              <button className="wallet on" onClick={disconnectWallet} title="Disconnect wallet">
-                <i /> {shortAddr(wallet)}
-              </button>
-            ) : (
-              <button className="wallet" onClick={connectWallet} disabled={walletBusy}>
-                {walletBusy ? 'Connecting…' : 'Connect wallet'}
-              </button>
-            )}
-            <div className="seg" role="tablist" aria-label="Display mode">
-              <button className={mode === 'play' ? 'on' : ''} onClick={() => setModeP('play')}>Play</button>
-              <button className={mode === 'pro' ? 'on' : ''} onClick={() => setModeP('pro')}>Pro</button>
-            </div>
-          </div>
-        </header>
 
-        <section className="hero">
-          <h1>See what you&apos;d <em>actually</em> have banked.</h1>
-          <p>
-            Every Solana backtest lies — the losers disappear. This one replays real pool history,
-            including tokens that have since died, and charges honest fees, slippage, and a
-            sellability haircut. Discover tokens that truly survived, then test your exit rules.
-          </p>
-          <span className="live-badge"><i /> Live Coingecko data</span>
-        </section>
+      <header className="topbar">
+        <div className="brand">
+          <div className="logo">◇</div>
+          <div className="brand-name">Stack Alpha</div>
+          <span className="brand-tag">Honest Solana backtesting</span>
+        </div>
+        <div className="topbar-right">
+          <button
+            className="strat-chip"
+            onClick={() => document.getElementById('strategy')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            title="Edit your strategy"
+          >
+            <span className="sc-dot" /> {strategySummary}
+          </button>
+          {wallet ? (
+            <button className="wallet on" onClick={disconnectWallet} title="Disconnect wallet"><i /> {shortAddr(wallet)}</button>
+          ) : (
+            <button className="wallet" onClick={connectWallet} disabled={walletBusy}>{walletBusy ? 'Connecting…' : 'Connect wallet'}</button>
+          )}
+          <div className="seg" role="tablist" aria-label="Display mode">
+            <button className={mode === 'play' ? 'on' : ''} onClick={() => setModeP('play')}>Play</button>
+            <button className={mode === 'pro' ? 'on' : ''} onClick={() => setModeP('pro')}>Pro</button>
+          </div>
+        </div>
+      </header>
 
-        {/* ---------- Search any token (primary action) ---------- */}
-        <section className="hero-search">
-          <TokenSearch onPick={backtestRow} busy={loading} />
-          <p className="dim hero-search-hint">Search any Solana token on Coingecko — click a result to backtest it instantly against your rules.</p>
-        </section>
-
-        {/* ---------- Your strategy (set rules before searching/backtesting) ---------- */}
-        <section className="block">
-          <div className="block-head">
-            <div>
-              <h2>Your strategy</h2>
-              <p className="dim">Set the exit rules once; they apply to every backtest.</p>
+      <main className="workspace">
+        {/* ---------- Strategy rail (persistent controls) ---------- */}
+        <aside className="rail" id="strategy">
+          <div className="rail-card">
+            <div className="step">Step 1 · Strategy</div>
+            <h2>Your exit rules</h2>
+            <p className="dim sm">Applied to every backtest. Start from a preset, then fine-tune.</p>
+            <div className="presets">
+              {PRESETS.map((p) => {
+                const on = p.r.tpPct === rules.tpPct && p.r.slPct === rules.slPct && p.r.trailPct === rules.trailPct && p.r.maxHoldDays === rules.maxHoldDays;
+                return (
+                  <button key={p.k} className={`preset ${on ? 'on' : ''}`} onClick={() => setRules((r) => ({ ...r, ...p.r }))} title={p.hint}>
+                    {p.k}
+                  </button>
+                );
+              })}
             </div>
-          </div>
-          <div className="rules">
-            {RULE_FIELDS.map((f) => (
-              <label key={f.key} className="field">
-                <span className="field-label">{f.label}</span>
-                <span className="field-input">
-                  <input type="number" value={rules[f.key]} onChange={(e) => setRules((r) => ({ ...r, [f.key]: Number(e.target.value) }))} />
-                  <i>{f.hint}</i>
-                </span>
-              </label>
-            ))}
-          </div>
-          <details className="entry-filters">
-            <summary>Entry filters (which candidates get traded)</summary>
             <div className="rules">
-              {ENTRY_FIELDS.map((f) => (
+              {RULE_FIELDS.map((f) => (
                 <label key={f.key} className="field">
                   <span className="field-label">{f.label}</span>
                   <span className="field-input">
@@ -523,205 +512,221 @@ export default function Home() {
                 </label>
               ))}
             </div>
-          </details>
-          <div className="run-row">
-            <button className="btn ghost" onClick={runDemo} disabled={loading}>
-              {loading ? 'Running…' : 'Run demo universe'}
-            </button>
-            <button className="btn ghost" onClick={runSweepFn} disabled={sweepLoading}>
-              {sweepLoading ? 'Sweeping…' : 'Sweep TP × SL'}
-            </button>
-          </div>
-        </section>
-
-        {/* ---------- Tokens (unified picker: survivors + live feeds + stocks) ---------- */}
-        <section className="block">
-          <div className="block-head">
-            <div>
-              <h2>Tokens {tokenTab !== 'survivors' && tokenLive && <span className="live-dot"><i /> live</span>}</h2>
-              <p className="dim">
-                {tokenTab === 'survivors'
-                  ? 'Live memecoins that actually survived (1,000+ 24h traders, not a rug) — pick any to backtest.'
-                  : tokenTab === 'stocks'
-                  ? 'Tokenized stocks (xStocks) on Solana — backtest equities like any token.'
-                  : 'Real-time Solana tokens from Coingecko (streaming) — click any row to backtest against your rules.'}
-              </p>
-            </div>
-            <div className="pills token-tabs">
-              {TOKEN_TABS.map((t) => (
-                <button key={t.k} className={`pill ${tokenTab === t.k ? 'on' : ''}`} onClick={() => setTokenTab(t.k)}>{t.label}</button>
-              ))}
-            </div>
-          </div>
-
-          {tokenTab === 'survivors' ? (
-            <>
-              <div className="pills ages">
-                {AGES.map((a) => (
-                  <button key={a} className={`pill ${a === maxAge ? 'on' : ''}`} onClick={() => setMaxAge(a)}>{a}</button>
+            <details className="entry-filters">
+              <summary>Entry filters (which candidates get traded)</summary>
+              <div className="rules">
+                {ENTRY_FIELDS.map((f) => (
+                  <label key={f.key} className="field">
+                    <span className="field-label">{f.label}</span>
+                    <span className="field-input">
+                      <input type="number" value={rules[f.key]} onChange={(e) => setRules((r) => ({ ...r, [f.key]: Number(e.target.value) }))} />
+                      <i>{f.hint}</i>
+                    </span>
+                  </label>
                 ))}
               </div>
-              {discoLoading && <div className="skeleton-row">{[0, 1, 2].map((i) => <div key={i} className="skeleton" />)}</div>}
-              {discoErr && <p className="error">Discovery error: {discoErr}</p>}
-              {disco && !discoLoading && (
-                <>
-                  <p className="dim scan-line">
-                    Scanned <b>{disco.scanned}</b> live pools · <b>{disco.qualified}</b> qualified · top {disco.top.length}
-                  </p>
-                  {disco.top.length === 0 ? (
-                    <div className="empty">
-                      Nothing cleared every check for this window right now — that scarcity is the honest
-                      signal. Try a longer max age.
-                    </div>
-                  ) : (
-                    <div className="cards">
-                      {disco.top.map((s) => (
-                        <SurvivorCard key={s.poolAddress} s={s} onBacktest={() => backtestToken(s)} busy={loading} />
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-            </>
-          ) : (
-            <TokenExplorer tokens={tokens} loading={tokensLoading} onBacktest={backtestRow} busy={loading} />
+            </details>
+            <div className="rail-actions">
+              <button className="btn ghost sm" onClick={runDemo} disabled={loading}>{loading ? 'Running…' : 'Try a demo run'}</button>
+              <button className="btn ghost sm" onClick={runSweepFn} disabled={sweepLoading}>{sweepLoading ? 'Sweeping…' : 'Sweep TP × SL'}</button>
+            </div>
+          </div>
+        </aside>
+
+        {/* ---------- Main stage ---------- */}
+        <section className="stage">
+          {/* Step 2 — pick a token */}
+          <div className="stage-pick">
+            <div className="step">Step 2 · Pick a token</div>
+            <TokenSearch onPick={backtestRow} busy={loading} />
+            <p className="dim sm">Search any Solana token, or browse the live feeds below — click any to backtest it instantly against your rules.</p>
+          </div>
+
+          {err && <p className="error">Error: {err}</p>}
+
+          {loading && (
+            <div className="result-loading"><span className="spinner" /> Replaying real pool history with honest fees &amp; slippage…</div>
           )}
+
+          {/* Step 3 — result (focal point) */}
+          {!loading && report && (
+            <section className="panel result" id="report">
+              <div className="panel-head">
+                <div>
+                  <div className="step accent">Step 3 · Result</div>
+                  <h2>{reportLabel}</h2>
+                  <p className="dim sm">TP {report.ruleSet.tpPct}% · SL {report.ruleSet.slPct}% · trail {report.ruleSet.trailPct}% · {report.ruleSet.maxHoldDays}d hold · ${report.ruleSet.tradeUsd}/trade</p>
+                </div>
+                <div className="actions">
+                  <button className="btn ghost sm" onClick={shareCard}>Share card</button>
+                  <button className="btn ghost sm" onClick={saveSnapshot}>{saved ? 'Saved ✓' : 'Save snapshot'}</button>
+                  <button className="btn ghost sm" onClick={copyLink}>{copied ? 'Copied ✓' : 'Copy link'}</button>
+                  <button className="btn ghost sm" onClick={exportCsv}>CSV</button>
+                  <button className="btn ghost sm" onClick={exportJson}>JSON</button>
+                </div>
+              </div>
+
+              {mode === 'play' && (
+                <RealityCheck paper={report.meanPaperPeak} real={report.meanRealizedMultiple} delta={report.survivorshipDelta} unsellable={report.unsellableWinners} runId={report.generatedAt} />
+              )}
+              <RealityScore score={realityScore} paper={report.meanPaperPeak} real={report.meanRealizedMultiple} delta={report.survivorshipDelta} />
+
+              <div className="tiles">
+                <Tile label="Win rate" value={fmtPct(report.winRate)} sub={`${report.resolved} resolved`} />
+                <Tile label="Mean realized" value={fmtX(report.meanRealized)} sub={`median ${fmtX(report.medianRealized)}`} tone={report.meanRealized >= 1 ? 'good' : 'bad'} />
+                <Tile label="Total PnL" value={fmtUsd(report.totalPnlUsd)} sub={`$${rules.tradeUsd}/trade`} tone={report.totalPnlUsd >= 0 ? 'good' : 'bad'} />
+                <Tile label="Max drawdown" value={`${report.maxDrawdownPct.toFixed(0)}%`} sub="peak-to-trough" />
+                <Tile label="Unsellable winners" value={String(report.unsellableWinners)} sub="2× on paper, couldn't exit" tone={report.unsellableWinners > 0 ? 'bad' : undefined} />
+              </div>
+
+              {report.entryFunnel && report.entryFunnel.some((f) => f.dropped > 0) && (
+                <div className="card">
+                  <div className="card-title">Entry funnel</div>
+                  <p className="dim">
+                    {report.consideredCalls.toLocaleString()} candidates → {report.passedFilters.toLocaleString()} passed your entry rules → {report.ran.toLocaleString()} simulated.
+                  </p>
+                  <div className="funnel">
+                    {report.entryFunnel.filter((f) => f.dropped > 0).map((f) => (
+                      <div key={f.filter} className="funnel-row"><span>{f.filter}</span><b className="bad">−{f.dropped}</b></div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {report.percentiles && (
+                <div className="card">
+                  <div className="card-title">Realized distribution</div>
+                  <div className="dist">
+                    {([['p10', report.percentiles.p10], ['p25', report.percentiles.p25], ['median', report.percentiles.p50], ['p75', report.percentiles.p75], ['p90', report.percentiles.p90]] as [string, number][]).map(([k, v]) => (
+                      <div key={k} className="dist-item">
+                        <span className="dist-k">{k}</span>
+                        <span className={`dist-v ${v >= 1 ? 'good' : 'bad'}`}>{fmtX(v)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {mode === 'play' && report.trades.some((t) => t.candles > 0) && (
+                <div className="card chart-card">
+                  <div className="card-title">Paper peak vs. realized</div>
+                  <p className="dim">Each dot is one trade. Below the diagonal is value the chart showed but you couldn&apos;t bank.</p>
+                  <Scatter trades={report.trades.filter((t) => t.candles > 0)} />
+                  <Legend />
+                </div>
+              )}
+
+              <div className="card">
+                <div className="card-title">Trades · {report.resolved} resolved · {report.skippedNoData} no data</div>
+                <p className="dim">Entry at first candle; intrabar ties resolve stop-first; exit depth capped by real traded volume; unsellable ⇒ ~0 recovered. Click a row to replay the trade.</p>
+                <TradeTable trades={report.trades} onSelect={setDrill} />
+              </div>
+
+              <p className="foot">
+                {report.universe.calls} calls from {report.universe.totalCandidatesLogged.toLocaleString()} candidates ·{' '}
+                {report.dataSource} · {new Date(report.generatedAt).toLocaleString()}
+              </p>
+            </section>
+          )}
+
+          {/* First-run intro (only before the first result) */}
+          {!loading && !report && (
+            <div className="intro">
+              <span className="live-badge"><i /> Live Coingecko data</span>
+              <h1>See what you&apos;d <em>actually</em> have banked.</h1>
+              <p>
+                Most Solana backtests lie — the losers quietly vanish. This one replays real pool history,
+                including tokens that have since died, and charges honest fees, slippage, and a sellability
+                haircut. Pick any token above to run your first honest backtest.
+              </p>
+            </div>
+          )}
+
+          {/* Discovery feeds */}
+          <section className="panel tokens">
+            <div className="panel-head">
+              <div>
+                <h2>Browse tokens {tokenTab !== 'survivors' && tokenLive && <span className="live-dot"><i /> live</span>}</h2>
+                <p className="dim sm">
+                  {tokenTab === 'survivors'
+                    ? 'Live memecoins that actually survived (1,000+ 24h traders, not a rug) — pick any to backtest.'
+                    : tokenTab === 'stocks'
+                    ? 'Tokenized stocks (xStocks) on Solana — backtest equities like any token.'
+                    : 'Real-time Solana tokens from Coingecko (streaming) — click any row to backtest.'}
+                </p>
+              </div>
+              <div className="pills token-tabs">
+                {TOKEN_TABS.map((t) => (
+                  <button key={t.k} className={`pill ${tokenTab === t.k ? 'on' : ''}`} onClick={() => setTokenTab(t.k)}>{t.label}</button>
+                ))}
+              </div>
+            </div>
+
+            {tokenTab === 'survivors' ? (
+              <>
+                <div className="pills ages">
+                  {AGES.map((a) => (
+                    <button key={a} className={`pill ${a === maxAge ? 'on' : ''}`} onClick={() => setMaxAge(a)}>{a}</button>
+                  ))}
+                </div>
+                {discoLoading && <div className="skeleton-row">{[0, 1, 2].map((i) => <div key={i} className="skeleton" />)}</div>}
+                {discoErr && <p className="error">Discovery error: {discoErr}</p>}
+                {disco && !discoLoading && (
+                  <>
+                    <p className="dim scan-line">
+                      Scanned <b>{disco.scanned}</b> live pools · <b>{disco.qualified}</b> qualified · top {disco.top.length}
+                    </p>
+                    {disco.top.length === 0 ? (
+                      <div className="empty">
+                        Nothing cleared every check for this window right now — that scarcity is the honest signal. Try a longer max age.
+                      </div>
+                    ) : (
+                      <div className="cards">
+                        {disco.top.map((s) => (
+                          <SurvivorCard key={s.poolAddress} s={s} onBacktest={() => backtestToken(s)} busy={loading} />
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
+            ) : (
+              <TokenExplorer tokens={tokens} loading={tokensLoading} onBacktest={backtestRow} busy={loading} />
+            )}
+          </section>
+
+          {wallet && (
+            <section className="panel">
+              <div className="panel-head">
+                <div>
+                  <h2>Your execution quality</h2>
+                  <p className="dim sm">Your recent swaps vs the market price at each fill — the hidden cost of slippage, the same honesty lens on your own trades.</p>
+                </div>
+                <button className="btn ghost sm" onClick={analyzeExec} disabled={execLoading}>{execLoading ? 'Analyzing…' : 'Analyze my swaps'}</button>
+              </div>
+              {exec && <ExecPanel exec={exec} />}
+            </section>
+          )}
+
+          {sweep && (
+            <section className="panel">
+              <div className="panel-head">
+                <div>
+                  <h2>Robustness sweep</h2>
+                  <p className="dim sm">Median realized across take-profit × stop-loss on the demo universe. A good strategy shows a broad green region, not one lucky cell — click any cell to apply it.</p>
+                </div>
+              </div>
+              <SweepHeatmap sweep={sweep} onPick={applyCell} />
+            </section>
+          )}
+
+          <footer className="page-foot">
+            Market data by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">Coingecko</a>.
+            Not financial advice — results show methodology, not a recommendation.
+          </footer>
         </section>
-
-        {wallet && (
-          <section className="block">
-            <div className="block-head">
-              <div>
-                <h2>Your execution quality</h2>
-                <p className="dim">
-                  Your recent swaps vs the market price at each fill — the hidden cost of slippage,
-                  the same honesty lens applied to your own trades.
-                </p>
-              </div>
-              <button className="btn ghost" onClick={analyzeExec} disabled={execLoading}>
-                {execLoading ? 'Analyzing…' : 'Analyze my swaps'}
-              </button>
-            </div>
-            {exec && <ExecPanel exec={exec} />}
-          </section>
-        )}
-
-        {sweep && (
-          <section className="block">
-            <div className="block-head">
-              <div>
-                <h2>Robustness sweep</h2>
-                <p className="dim">
-                  Median realized across take-profit × stop-loss on the demo universe. A good strategy
-                  shows a broad green region, not one lucky cell — click any cell to apply it.
-                </p>
-              </div>
-            </div>
-            <SweepHeatmap sweep={sweep} onPick={applyCell} />
-          </section>
-        )}
-
-        {err && <p className="error">Error: {err}</p>}
-
-        {/* ---------- Report ---------- */}
-        <div id="report" />
-        {report && (
-          <section className="block report">
-            <div className="block-head">
-              <div>
-                <h2>Result</h2>
-                <p className="dim">{reportLabel}</p>
-              </div>
-              <div className="actions">
-                <button className="btn ghost sm" onClick={shareCard}>Share card</button>
-                <button className="btn ghost sm" onClick={saveSnapshot}>{saved ? 'Saved ✓' : 'Save snapshot'}</button>
-                <button className="btn ghost sm" onClick={copyLink}>{copied ? 'Copied ✓' : 'Copy link'}</button>
-                <button className="btn ghost sm" onClick={exportCsv}>CSV</button>
-                <button className="btn ghost sm" onClick={exportJson}>JSON</button>
-              </div>
-            </div>
-
-            {mode === 'play' && (
-              <RealityCheck
-                paper={report.meanPaperPeak}
-                real={report.meanRealizedMultiple}
-                delta={report.survivorshipDelta}
-                unsellable={report.unsellableWinners}
-                runId={report.generatedAt}
-              />
-            )}
-
-            <RealityScore
-              score={realityScore}
-              paper={report.meanPaperPeak}
-              real={report.meanRealizedMultiple}
-              delta={report.survivorshipDelta}
-            />
-
-            <div className="tiles">
-              <Tile label="Win rate" value={fmtPct(report.winRate)} sub={`${report.resolved} resolved`} />
-              <Tile label="Mean realized" value={fmtX(report.meanRealized)} sub={`median ${fmtX(report.medianRealized)}`} tone={report.meanRealized >= 1 ? 'good' : 'bad'} />
-              <Tile label="Total PnL" value={fmtUsd(report.totalPnlUsd)} sub={`$${rules.tradeUsd}/trade`} tone={report.totalPnlUsd >= 0 ? 'good' : 'bad'} />
-              <Tile label="Max drawdown" value={`${report.maxDrawdownPct.toFixed(0)}%`} sub="peak-to-trough" />
-              <Tile label="Unsellable winners" value={String(report.unsellableWinners)} sub="2× on paper, couldn't exit" tone={report.unsellableWinners > 0 ? 'bad' : undefined} />
-            </div>
-
-            {report.entryFunnel && report.entryFunnel.some((f) => f.dropped > 0) && (
-              <div className="card">
-                <div className="card-title">Entry funnel</div>
-                <p className="dim">
-                  {report.consideredCalls.toLocaleString()} candidates → {report.passedFilters.toLocaleString()} passed your
-                  entry rules → {report.ran.toLocaleString()} simulated.
-                </p>
-                <div className="funnel">
-                  {report.entryFunnel.filter((f) => f.dropped > 0).map((f) => (
-                    <div key={f.filter} className="funnel-row"><span>{f.filter}</span><b className="bad">−{f.dropped}</b></div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {report.percentiles && (
-              <div className="card">
-                <div className="card-title">Realized distribution</div>
-                <div className="dist">
-                  {([['p10', report.percentiles.p10], ['p25', report.percentiles.p25], ['median', report.percentiles.p50], ['p75', report.percentiles.p75], ['p90', report.percentiles.p90]] as [string, number][]).map(([k, v]) => (
-                    <div key={k} className="dist-item">
-                      <span className="dist-k">{k}</span>
-                      <span className={`dist-v ${v >= 1 ? 'good' : 'bad'}`}>{fmtX(v)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {mode === 'play' && report.trades.some((t) => t.candles > 0) && (
-              <div className="card chart-card">
-                <div className="card-title">Paper peak vs. realized</div>
-                <p className="dim">Each dot is one trade. Below the diagonal is value the chart showed but you couldn&apos;t bank.</p>
-                <Scatter trades={report.trades.filter((t) => t.candles > 0)} />
-                <Legend />
-              </div>
-            )}
-
-            <div className="card">
-              <div className="card-title">Trades · {report.resolved} resolved · {report.skippedNoData} no data</div>
-              <p className="dim">Entry at first candle; intrabar ties resolve stop-first; exit depth capped by real traded volume; unsellable ⇒ ~0 recovered. Click a row to replay the trade.</p>
-              <TradeTable trades={report.trades} onSelect={setDrill} />
-            </div>
-
-            <p className="foot">
-              {report.universe.calls} calls from {report.universe.totalCandidatesLogged.toLocaleString()} candidates ·{' '}
-              {report.dataSource} · {new Date(report.generatedAt).toLocaleString()}
-            </p>
-          </section>
-        )}
-
-        <footer className="page-foot">
-          Market data by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">Coingecko</a>.
-          Not financial advice — results show methodology, not a recommendation.
-        </footer>
       </main>
+
       {drill && report && <TradeDrill trade={drill} ruleSet={report.ruleSet} onClose={() => setDrill(null)} />}
       {consent === null && <ConsentBanner onAccept={acceptConsent} onDecline={declineConsent} />}
     </div>
@@ -1220,37 +1225,66 @@ font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-s
 -webkit-font-smoothing:antialiased;letter-spacing:-0.01em;}
 .bg-orbs{position:fixed;inset:0;pointer-events:none;z-index:0;
 background:radial-gradient(760px 340px at 22% -12%,rgba(139,242,77,.07),transparent 62%);}
-.wrap{position:relative;z-index:1;max-width:var(--maxw);margin:0 auto;padding:28px 24px 80px;}
-
-.head{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:40px;}
-.brand{display:flex;align-items:center;gap:12px;}
-.logo{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:23px;color:var(--accent-ink);font-weight:800;
-background:var(--accent);box-shadow:0 4px 18px rgba(139,242,77,.3);}
-.brand-name{font-weight:650;font-size:18px;}
-.brand-tag{font-size:14px;color:var(--text-dim);}
-.head-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
-.wallet{display:inline-flex;align-items:center;gap:7px;background:var(--bg-elev);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:8px 15px;font-size:13.5px;font-weight:550;cursor:pointer;transition:.15s;font-family:var(--mono);}
+/* ---- Top bar (sticky) ---- */
+.topbar{position:sticky;top:0;z-index:30;display:flex;justify-content:space-between;align-items:center;gap:16px;
+padding:11px 24px;border-bottom:1px solid var(--border);background:rgba(10,11,10,.72);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);}
+.brand{display:flex;align-items:center;gap:10px;}
+.logo{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-size:18px;color:var(--accent-ink);font-weight:800;
+background:var(--accent);box-shadow:0 3px 14px rgba(139,242,77,.3);}
+.brand-name{font-weight:650;font-size:16px;}
+.brand-tag{font-size:13px;color:var(--text-dim);padding-left:11px;border-left:1px solid var(--border);}
+.topbar-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;}
+.strat-chip{display:inline-flex;align-items:center;gap:8px;background:var(--bg-elev);border:1px solid var(--border);color:var(--text-dim);border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:550;cursor:pointer;font-family:var(--mono);transition:.15s;}
+.strat-chip:hover{border-color:var(--accent);color:var(--text);}
+.sc-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);flex:0 0 auto;}
+.wallet{display:inline-flex;align-items:center;gap:7px;background:var(--bg-elev);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:8px 15px;font-size:13px;font-weight:550;cursor:pointer;transition:.15s;font-family:var(--mono);}
 .wallet:hover{border-color:var(--accent);}
 .wallet.on{border-color:var(--accent);color:var(--accent);}
 .wallet i{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);}
 .wallet:disabled{opacity:.6;cursor:default;}
 .seg{display:flex;background:var(--bg-elev);border:1px solid var(--border);border-radius:999px;padding:3px;}
-.seg button{border:0;background:transparent;color:var(--text-dim);font-size:14.5px;font-weight:550;padding:8px 20px;border-radius:999px;cursor:pointer;transition:.15s;}
+.seg button{border:0;background:transparent;color:var(--text-dim);font-size:13.5px;font-weight:550;padding:7px 17px;border-radius:999px;cursor:pointer;transition:.15s;}
 .seg button.on{background:var(--accent-soft);color:var(--text);}
 
-.hero{margin-bottom:44px;max-width:760px;}
-.hero h1{font-size:48px;line-height:1.1;font-weight:680;margin:0 0 18px;letter-spacing:-0.025em;}
-.hero h1 em{font-style:normal;background:linear-gradient(120deg,var(--accent),var(--accent-2));-webkit-background-clip:text;background-clip:text;color:transparent;}
-.hero p{font-size:18px;line-height:1.6;color:var(--text-dim);margin:0 0 18px;}
-.live-badge{display:inline-flex;align-items:center;gap:7px;font-size:13.5px;color:var(--text-dim);background:var(--bg-elev);border:1px solid var(--border);padding:7px 13px;border-radius:999px;}
+/* ---- Workspace: strategy rail + main stage ---- */
+.workspace{position:relative;z-index:1;max-width:var(--maxw);margin:0 auto;padding:26px 24px 80px;display:grid;grid-template-columns:316px minmax(0,1fr);gap:26px;align-items:start;}
+.rail{position:sticky;top:74px;}
+.rail-card{background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--r-lg);padding:20px;display:flex;flex-direction:column;gap:12px;}
+.rail-card h2{font-size:20px;font-weight:620;margin:0;letter-spacing:-0.02em;}
+.step{font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.08em;color:var(--text-faint);}
+.step.accent{color:var(--accent);}
+.presets{display:flex;gap:6px;}
+.preset{flex:1;background:var(--bg);border:1px solid var(--border);color:var(--text-dim);border-radius:9px;padding:9px 6px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s;}
+.preset:hover{border-color:var(--border-strong);color:var(--text);}
+.preset.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);}
+.rail-actions{display:flex;gap:8px;margin-top:2px;}
+.rail-actions .btn{flex:1;}
+
+.stage{min-width:0;display:flex;flex-direction:column;gap:26px;}
+.stage-pick{display:flex;flex-direction:column;gap:9px;}
+.stage-pick .search{width:100%;min-width:0;}
+.stage-pick .search > input{padding:15px 17px;font-size:16px;border-radius:13px;box-shadow:0 2px 18px rgba(0,0,0,.22);}
+
+.panel{background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--r-lg);padding:22px;}
+.panel.result{background:radial-gradient(520px 200px at 50% -10%,rgba(139,242,77,.06),transparent 70%),var(--bg-elev);border-color:var(--border-strong);scroll-margin-top:84px;}
+.panel.tokens{padding:20px;}
+.panel-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:16px;flex-wrap:wrap;}
+.panel-head h2{font-size:21px;font-weight:620;margin:0 0 4px;letter-spacing:-0.02em;display:flex;align-items:center;gap:9px;}
+.dim{color:var(--text-dim);font-size:15px;line-height:1.55;margin:0;}
+.dim.sm{font-size:13.5px;}
+.scan-line{margin:4px 0 16px;}.scan-line b{color:var(--text);}
+
+/* ---- First-run intro + loading ---- */
+.intro{background:radial-gradient(520px 200px at 28% -10%,rgba(139,242,77,.08),transparent 68%),var(--bg-elev);border:1px solid var(--border);border-radius:var(--r-lg);padding:30px;}
+.intro h1{font-size:34px;line-height:1.12;font-weight:680;margin:14px 0 12px;letter-spacing:-0.025em;}
+.intro h1 em{font-style:normal;background:linear-gradient(120deg,var(--accent),var(--accent-2));-webkit-background-clip:text;background-clip:text;color:transparent;}
+.intro p{font-size:16px;line-height:1.6;color:var(--text-dim);margin:0;max-width:640px;}
+.live-badge{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--text-dim);background:var(--bg);border:1px solid var(--border);padding:6px 12px;border-radius:999px;}
 .live-badge i{width:7px;height:7px;border-radius:50%;background:var(--good);box-shadow:0 0 0 3px rgba(69,192,138,.2);animation:pulse 2s infinite;}
 @keyframes pulse{50%{opacity:.5}}
-
-.block{margin-bottom:40px;}
-.block-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:18px;flex-wrap:wrap;}
-.block-head h2{font-size:25px;font-weight:620;margin:0 0 5px;letter-spacing:-0.02em;}
-.dim{color:var(--text-dim);font-size:15.5px;line-height:1.55;margin:0;}
-.scan-line{margin-bottom:16px;}.scan-line b{color:var(--text);}
+.result-loading{display:flex;align-items:center;gap:12px;background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--r-lg);padding:20px 22px;color:var(--text-dim);font-size:15px;}
+.spinner{width:17px;height:17px;border-radius:50%;border:2px solid var(--border-strong);border-top-color:var(--accent);animation:spin .7s linear infinite;flex:0 0 auto;}
+@keyframes spin{to{transform:rotate(360deg)}}
 
 .pills{display:flex;gap:6px;background:var(--bg-elev);border:1px solid var(--border);border-radius:999px;padding:4px;}
 .pill{border:0;background:transparent;color:var(--text-dim);font-size:14.5px;font-weight:550;padding:8px 17px;border-radius:999px;cursor:pointer;transition:.15s;}
@@ -1296,14 +1330,11 @@ background:var(--accent);box-shadow:0 4px 18px rgba(139,242,77,.3);}
 .field-input{display:flex;align-items:center;gap:6px;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:2px 10px 2px 2px;}
 .field-input input{flex:1;width:100%;background:transparent;border:0;color:var(--text);padding:10px 10px;font-size:16px;font-variant-numeric:tabular-nums;outline:none;}
 .field-input i{color:var(--text-faint);font-style:normal;font-size:13px;}
-.run-row{display:flex;gap:12px;margin-top:14px;flex-wrap:wrap;align-items:center;}
 .search{position:relative;flex:1;min-width:280px;}
 .search > input{width:100%;background:var(--bg-elev);border:1px solid var(--border);border-radius:11px;color:var(--text);padding:12px 15px;font-size:15px;outline:none;}
 .search > input:focus{border-color:var(--accent);}
-.hero-search{margin-bottom:40px;}
-.hero-search .search{width:100%;min-width:0;}
-.hero-search .search > input{padding:16px 18px;font-size:17px;border-radius:14px;box-shadow:0 2px 20px rgba(0,0,0,.25);}
-.hero-search-hint{margin-top:10px;}
+.rail .rules{background:transparent;border:0;padding:0;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.rail .entry-filters{margin-top:4px;}
 .search-pop{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:40;background:var(--bg-elev);border:1px solid var(--border-strong);border-radius:12px;box-shadow:0 12px 42px rgba(0,0,0,.55);overflow:hidden auto;max-height:340px;}
 .search-empty{padding:14px;color:var(--text-dim);font-size:13.5px;}
 .search-row{display:flex;align-items:center;gap:10px;width:100%;background:transparent;border:0;border-bottom:1px solid var(--border);color:var(--text);padding:10px 14px;cursor:pointer;text-align:left;font-size:14px;}
@@ -1322,7 +1353,6 @@ background:var(--accent);box-shadow:0 4px 18px rgba(139,242,77,.3);}
 .skeleton{height:230px;border-radius:var(--r-lg);background:linear-gradient(90deg,var(--bg-elev),var(--bg-elev2),var(--bg-elev));background-size:200% 100%;animation:sh 1.3s infinite;}
 @keyframes sh{0%{background-position:200% 0}100%{background-position:-200% 0}}
 
-.report{scroll-margin-top:20px;}
 .reality-check{text-align:center;padding:32px 16px 28px;margin-bottom:16px;border:1px solid var(--border);border-radius:var(--r-lg);
 background:radial-gradient(420px 180px at 50% 0%,rgba(139,242,77,.08),transparent 70%),linear-gradient(180deg,var(--bg-elev),var(--bg-elev2));}
 .rc-label{font-size:12.5px;color:var(--text-dim);text-transform:uppercase;letter-spacing:.09em;}
@@ -1413,22 +1443,28 @@ tr.clickable:hover td{background:var(--bg-elev2);}
 .consent-text b{color:var(--text);}
 .consent-actions{display:flex;gap:8px;}
 .tile-value,.score-num,.sv-chg,.sv-sym,.heat-cell b,.rb-v,.num,.sv-stats,.score-num span{font-family:var(--mono);}
-.block-head h2{display:flex;align-items:center;gap:9px;}
-.block-head h2::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--accent);box-shadow:0 0 10px rgba(139,242,77,.55);flex:0 0 auto;}
 .foot{color:var(--text-faint);font-size:12.5px;line-height:1.6;margin-top:14px;}
 .page-foot{margin-top:48px;padding-top:20px;border-top:1px solid var(--border);color:var(--text-faint);font-size:13.5px;}
 .page-foot a{color:var(--text-dim);}
 
 /* Pro mode: calmer, denser, numbers-first */
 .root.pro .bg-orbs{opacity:.3;}
-.root.pro .hero{display:none;}
-.root.pro .card,.root.pro .tile,.root.pro .rules{border-radius:10px;}
+.root.pro .intro{display:none;}
+.root.pro .card,.root.pro .tile,.root.pro .panel{border-radius:10px;}
 .root.pro .score-num{font-size:50px;}
 .root.pro .reality{background:var(--bg-elev);}
 
-@media(max-width:640px){
-  .hero h1{font-size:34px;}
-  .wrap{padding:20px 16px 60px;}
+@media(max-width:920px){
+  .workspace{grid-template-columns:1fr;gap:20px;padding:20px 16px 60px;}
+  .rail{position:static;}
+  .topbar{padding:10px 16px;}
+  .brand-tag{display:none;}
+}
+@media(max-width:560px){
+  .strat-chip{display:none;}
+  .intro h1{font-size:27px;}
+  .intro{padding:22px;}
+  .panel{padding:16px;}
   .reality{gap:18px;}
 }
 `;
