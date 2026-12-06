@@ -479,7 +479,50 @@ export default function Home() {
         {/* ---------- Search any token (primary action) ---------- */}
         <section className="hero-search">
           <TokenSearch onPick={backtestRow} busy={loading} />
-          <p className="dim hero-search-hint">Search any Solana token on Coingecko and backtest it instantly against your rules.</p>
+          <p className="dim hero-search-hint">Search any Solana token on Coingecko — click a result to backtest it instantly against your rules.</p>
+        </section>
+
+        {/* ---------- Your strategy (set rules before searching/backtesting) ---------- */}
+        <section className="block">
+          <div className="block-head">
+            <div>
+              <h2>Your strategy</h2>
+              <p className="dim">Set the exit rules once; they apply to every backtest.</p>
+            </div>
+          </div>
+          <div className="rules">
+            {RULE_FIELDS.map((f) => (
+              <label key={f.key} className="field">
+                <span className="field-label">{f.label}</span>
+                <span className="field-input">
+                  <input type="number" value={rules[f.key]} onChange={(e) => setRules((r) => ({ ...r, [f.key]: Number(e.target.value) }))} />
+                  <i>{f.hint}</i>
+                </span>
+              </label>
+            ))}
+          </div>
+          <details className="entry-filters">
+            <summary>Entry filters (which candidates get traded)</summary>
+            <div className="rules">
+              {ENTRY_FIELDS.map((f) => (
+                <label key={f.key} className="field">
+                  <span className="field-label">{f.label}</span>
+                  <span className="field-input">
+                    <input type="number" value={rules[f.key]} onChange={(e) => setRules((r) => ({ ...r, [f.key]: Number(e.target.value) }))} />
+                    <i>{f.hint}</i>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </details>
+          <div className="run-row">
+            <button className="btn ghost" onClick={runDemo} disabled={loading}>
+              {loading ? 'Running…' : 'Run demo universe'}
+            </button>
+            <button className="btn ghost" onClick={runSweepFn} disabled={sweepLoading}>
+              {sweepLoading ? 'Sweeping…' : 'Sweep TP × SL'}
+            </button>
+          </div>
         </section>
 
         {/* ---------- Discovery ---------- */}
@@ -537,49 +580,6 @@ export default function Home() {
             </div>
           </div>
           <TokenExplorer tokens={tokens} loading={tokensLoading} onBacktest={backtestRow} busy={loading} />
-        </section>
-
-        {/* ---------- Your strategy ---------- */}
-        <section className="block">
-          <div className="block-head">
-            <div>
-              <h2>Your strategy</h2>
-              <p className="dim">Set the exit rules once; they apply to every backtest below.</p>
-            </div>
-          </div>
-          <div className="rules">
-            {RULE_FIELDS.map((f) => (
-              <label key={f.key} className="field">
-                <span className="field-label">{f.label}</span>
-                <span className="field-input">
-                  <input type="number" value={rules[f.key]} onChange={(e) => setRules((r) => ({ ...r, [f.key]: Number(e.target.value) }))} />
-                  <i>{f.hint}</i>
-                </span>
-              </label>
-            ))}
-          </div>
-          <details className="entry-filters">
-            <summary>Entry filters (which candidates get traded)</summary>
-            <div className="rules">
-              {ENTRY_FIELDS.map((f) => (
-                <label key={f.key} className="field">
-                  <span className="field-label">{f.label}</span>
-                  <span className="field-input">
-                    <input type="number" value={rules[f.key]} onChange={(e) => setRules((r) => ({ ...r, [f.key]: Number(e.target.value) }))} />
-                    <i>{f.hint}</i>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </details>
-          <div className="run-row">
-            <button className="btn ghost" onClick={runDemo} disabled={loading}>
-              {loading ? 'Running…' : 'Run demo universe'}
-            </button>
-            <button className="btn ghost" onClick={runSweepFn} disabled={sweepLoading}>
-              {sweepLoading ? 'Sweeping…' : 'Sweep TP × SL'}
-            </button>
-          </div>
         </section>
 
         {wallet && (
