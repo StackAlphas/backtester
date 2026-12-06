@@ -304,27 +304,50 @@ export class CoingeckoOnchain {
     for (const i of j?.included ?? []) inc.set(i.id, i);
     const now = Date.now();
     return (j?.data ?? [])
-      .map((p: any) => {
-        const a = p.attributes ?? {};
-        const baseId: string = p.relationships?.base_token?.data?.id ?? '';
-        const tok = inc.get(baseId)?.attributes ?? {};
-        return {
-          poolAddress: a.address ?? '',
-          mint: baseId.replace(/^solana_/, ''),
-          symbol: tok.symbol ?? (a.name ?? '').split(' / ')[0] ?? '',
-          name: tok.name ?? a.name ?? '',
-          imageUrl: tok.image_url && tok.image_url !== 'missing.png' ? tok.image_url : null,
-          priceUsd: parseFloat(a.base_token_price_usd ?? '0') || 0,
-          priceChange1hPct: parseFloat(a.price_change_percentage?.h1 ?? '0') || 0,
-          priceChange24hPct: parseFloat(a.price_change_percentage?.h24 ?? '0') || 0,
-          volume24hUsd: parseFloat(a.volume_usd?.h24 ?? '0') || 0,
-          fdvUsd: parseFloat(a.fdv_usd ?? '0') || 0,
-          liquidityUsd: parseFloat(a.reserve_in_usd ?? '0') || 0,
-          uniqueTraders24h: Number(a.transactions?.h24?.unique_traders ?? 0) || 0,
-          ageDays: a.pool_created_at ? (now - new Date(a.pool_created_at).getTime()) / 86_400_000 : null,
-        } as TokenRow;
-      })
+      .map((p: any) => this.parseTokenRow(p, inc, now))
       .filter((r: TokenRow) => r.poolAddress && r.mint);
+  }
+
+  private parseTokenRow(p: any, inc: Map<string, any>, now: number): TokenRow {
+    const a = p.attributes ?? {};
+    const baseId: string = p.relationships?.base_token?.data?.id ?? '';
+    const tok = inc.get(baseId)?.attributes ?? {};
+    return {
+      poolAddress: a.address ?? '',
+      mint: baseId.replace(/^solana_/, ''),
+      symbol: tok.symbol ?? (a.name ?? '').split(' / ')[0] ?? '',
+      name: tok.name ?? a.name ?? '',
+      imageUrl: tok.image_url && tok.image_url !== 'missing.png' ? tok.image_url : null,
+      priceUsd: parseFloat(a.base_token_price_usd ?? '0') || 0,
+      priceChange1hPct: parseFloat(a.price_change_percentage?.h1 ?? '0') || 0,
+      priceChange24hPct: parseFloat(a.price_change_percentage?.h24 ?? '0') || 0,
+      volume24hUsd: parseFloat(a.volume_usd?.h24 ?? '0') || 0,
+      fdvUsd: parseFloat(a.fdv_usd ?? '0') || 0,
+      liquidityUsd: parseFloat(a.reserve_in_usd ?? '0') || 0,
+      uniqueTraders24h: Number(a.transactions?.h24?.unique_traders ?? 0) || 0,
+      ageDays: a.pool_created_at ? (now - new Date(a.pool_created_at).getTime()) / 86_400_000 : null,
+    };
+  }
+
+  /** Search any Solana token by name/symbol/address → one row per token (best-liquidity pool). */
+  async searchTokens(query: string): Promise<TokenRow[]> {
+    const q = query.trim();
+    if (!q) return [];
+    const j = await this.getJson(
+      `/onchain/search/pools?query=${encodeURIComponent(q)}&network=${NETWORK}&include=base_token`,
+      { ttlMs: 30_000 }
+    );
+    const inc = new Map<string, any>();
+    for (const i of j?.included ?? []) inc.set(i.id, i);
+    const now = Date.now();
+    const best = new Map<string, TokenRow>();
+    for (const p of j?.data ?? []) {
+      const row = this.parseTokenRow(p, inc, now);
+      if (!row.poolAddress || !row.mint) continue;
+      const prev = best.get(row.mint);
+      if (!prev || row.liquidityUsd > prev.liquidityUsd) best.set(row.mint, row);
+    }
+    return [...best.values()].sort((a, b) => b.liquidityUsd - a.liquidityUsd).slice(0, 12);
   }
 
   /**

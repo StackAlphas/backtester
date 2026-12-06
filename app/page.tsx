@@ -126,7 +126,6 @@ export default function Home() {
   const [reportLabel, setReportLabel] = useState('');
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [customMint, setCustomMint] = useState('');
 
   const [sweep, setSweep] = useState<SweepResult | null>(null);
   const [sweepLoading, setSweepLoading] = useState(false);
@@ -276,15 +275,6 @@ export default function Home() {
       { universe: { kind: 'token-list', items: [{ mint: t.mint, pool: t.poolAddress, symbol: t.symbol }], basis: { kind: 'earliest' } } },
       `${t.symbol} · live`
     );
-
-  const backtestCustom = () => {
-    const mint = customMint.trim();
-    if (!mint) return;
-    runBacktest(
-      { universe: { kind: 'token-list', items: [{ mint }], basis: { kind: 'earliest' } } },
-      `${mint.slice(0, 6)}… · live`
-    );
-  };
 
   const runDemo = () => runBacktest({ universe: { kind: 'snapshot' }, limit: 24 }, 'Demo universe · bias-free recorded calls');
 
@@ -574,15 +564,7 @@ export default function Home() {
             </div>
           </details>
           <div className="run-row">
-            <div className="paste">
-              <input
-                placeholder="Paste a Solana token mint to backtest…"
-                value={customMint}
-                onChange={(e) => setCustomMint(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && backtestCustom()}
-              />
-              <button className="btn ghost" onClick={backtestCustom} disabled={loading || !customMint.trim()}>Backtest token</button>
-            </div>
+            <TokenSearch onPick={backtestRow} busy={loading} />
             <button className="btn ghost" onClick={runDemo} disabled={loading}>
               {loading ? 'Running…' : 'Run demo universe'}
             </button>
@@ -973,6 +955,68 @@ function ExecPanel({ exec }: { exec: ExecReport }) {
   );
 }
 
+function TokenSearch({ onPick, busy }: { onPick: (t: TokenRow) => void; busy: boolean }) {
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState<TokenRow[]>([]);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const t = q.trim();
+    if (t.length < 2) { setResults([]); return; }
+    setLoading(true);
+    const id = setTimeout(async () => {
+      try {
+        const r = await fetch(`${API}/api/tokens/search?q=${encodeURIComponent(t)}`);
+        const j = await r.json();
+        setResults(j.tokens ?? []);
+        setOpen(true);
+      } catch {} finally { setLoading(false); }
+    }, 300);
+    return () => clearTimeout(id);
+  }, [q]);
+
+  useEffect(() => {
+    const h = (e: MouseEvent) => { if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, []);
+
+  const pick = (t: TokenRow) => { setOpen(false); setQ(''); setResults([]); onPick(t); };
+
+  return (
+    <div className="search" ref={boxRef}>
+      <input
+        placeholder="Search any Solana token (name or symbol)…"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        onFocus={() => results.length > 0 && setOpen(true)}
+      />
+      {open && q.trim().length >= 2 && (
+        <div className="search-pop">
+          {loading && <div className="search-empty">Searching…</div>}
+          {!loading && results.length === 0 && <div className="search-empty">No tokens found.</div>}
+          {results.map((t) => (
+            <button key={t.poolAddress} className="search-row" disabled={busy} onClick={() => pick(t)}>
+              {t.imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={t.imageUrl} alt="" width={22} height={22} />
+              ) : (
+                <span className="coin-ph">{(t.symbol || '?').slice(0, 1)}</span>
+              )}
+              <span className="search-sym">{t.symbol}</span>
+              <span className="search-name">{t.name}</span>
+              <span className="search-price">{fmtPrice(t.priceUsd)}</span>
+              <span className={`search-chg ${t.priceChange24hPct >= 0 ? 'good' : 'bad'}`}>{t.priceChange24hPct >= 0 ? '+' : ''}{t.priceChange24hPct.toFixed(1)}%</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TokenExplorer({ tokens, loading, onBacktest, busy }: { tokens: TokenRow[]; loading: boolean; onBacktest: (t: TokenRow) => void; busy: boolean }) {
   if (loading && tokens.length === 0) return <div className="card"><p className="muted">Loading live tokens…</p></div>;
   if (!tokens.length) return <div className="card"><p className="muted">No tokens right now — try another feed.</p></div>;
@@ -1236,9 +1280,20 @@ background:var(--accent);box-shadow:0 4px 18px rgba(139,242,77,.3);}
 .field-input input{flex:1;width:100%;background:transparent;border:0;color:var(--text);padding:10px 10px;font-size:16px;font-variant-numeric:tabular-nums;outline:none;}
 .field-input i{color:var(--text-faint);font-style:normal;font-size:13px;}
 .run-row{display:flex;gap:12px;margin-top:14px;flex-wrap:wrap;align-items:center;}
-.paste{display:flex;gap:8px;flex:1;min-width:280px;}
-.paste input{flex:1;background:var(--bg-elev);border:1px solid var(--border);border-radius:11px;color:var(--text);padding:12px 15px;font-size:15px;outline:none;}
-.paste input:focus{border-color:var(--accent);}
+.search{position:relative;flex:1;min-width:280px;}
+.search > input{width:100%;background:var(--bg-elev);border:1px solid var(--border);border-radius:11px;color:var(--text);padding:12px 15px;font-size:15px;outline:none;}
+.search > input:focus{border-color:var(--accent);}
+.search-pop{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:40;background:var(--bg-elev);border:1px solid var(--border-strong);border-radius:12px;box-shadow:0 12px 42px rgba(0,0,0,.55);overflow:hidden auto;max-height:340px;}
+.search-empty{padding:14px;color:var(--text-dim);font-size:13.5px;}
+.search-row{display:flex;align-items:center;gap:10px;width:100%;background:transparent;border:0;border-bottom:1px solid var(--border);color:var(--text);padding:10px 14px;cursor:pointer;text-align:left;font-size:14px;}
+.search-row:last-child{border-bottom:0;}
+.search-row:hover{background:var(--bg-elev2);}
+.search-row:disabled{opacity:.6;cursor:default;}
+.search-row img{width:22px;height:22px;border-radius:50%;flex:0 0 auto;object-fit:cover;}
+.search-sym{font-weight:650;}
+.search-name{color:var(--text-faint);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px;}
+.search-price{margin-left:auto;font-family:var(--mono);font-size:13px;}
+.search-chg{font-family:var(--mono);font-size:12.5px;min-width:58px;text-align:right;}
 
 .error{color:var(--bad);font-size:15px;}
 .empty{background:var(--bg-elev);border:1px dashed var(--border-strong);border-radius:var(--r-lg);padding:22px;color:var(--text-dim);font-size:15px;line-height:1.6;}
