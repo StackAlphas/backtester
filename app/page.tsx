@@ -113,6 +113,7 @@ export default function Home() {
 
   const [lastUniverse, setLastUniverse] = useState<Record<string, unknown>>({ kind: 'snapshot' });
   const [copied, setCopied] = useState(false);
+  const [saved, setSaved] = useState(false);
 
   const [wallet, setWallet] = useState<string | null>(null);
   const [walletBusy, setWalletBusy] = useState(false);
@@ -344,6 +345,19 @@ export default function Home() {
     });
     window.open(`/api/og?${p.toString()}`, '_blank');
   };
+  const saveSnapshot = async () => {
+    if (!report) return;
+    try {
+      const r = await fetch('/api/runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ report, label: reportLabel }) });
+      const j = await r.json();
+      if (j.id) {
+        navigator.clipboard?.writeText(`${window.location.origin}/r/${j.id}`);
+        setSaved(true);
+        setTimeout(() => setSaved(false), 2000);
+        track('save_snapshot');
+      }
+    } catch {}
+  };
   const exportCsv = () => report && downloadFile('stack-alpha-backtest.csv', toCsv(report), 'text/csv');
   const exportJson = () => report && downloadFile('stack-alpha-backtest.json', JSON.stringify(report, null, 2), 'application/json');
   const copyLink = () => {
@@ -566,6 +580,7 @@ export default function Home() {
               </div>
               <div className="actions">
                 <button className="btn ghost sm" onClick={shareCard}>Share card</button>
+                <button className="btn ghost sm" onClick={saveSnapshot}>{saved ? 'Saved ✓' : 'Save snapshot'}</button>
                 <button className="btn ghost sm" onClick={copyLink}>{copied ? 'Copied ✓' : 'Copy link'}</button>
                 <button className="btn ghost sm" onClick={exportCsv}>CSV</button>
                 <button className="btn ghost sm" onClick={exportJson}>JSON</button>

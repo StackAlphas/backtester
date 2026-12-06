@@ -106,21 +106,21 @@ Docs are filed in `implemented/`, `ongoing/`, and `planned/` folders by build st
 | 10 | [Discovery leaderboard](implemented/10-discovery-leaderboard.md) | Live screener + `/api/discovery` + UI board with check log, realtime. |
 | 11 | [Sessions & activity tracking](implemented/11-sessions-activity-tracking.md) | **Consent-first session capture: full IP + precise geo (browser prompt), activity events — encrypted at rest (AES-GCM), file-backed, internal view `ADMIN_TOKEN`-gated.** |
 | 12 | [UX & delight](implemented/12-ux-and-delight.md) | Play/Pro, Reality Score, Reality Check reveal, single-trade replay, **shareable OG result card**. |
+| 07 | [Persistence & data model](implemented/07-persistence-data-model.md) | **File-backed store** (`.data/`) for sessions/events + **saved-run snapshots `/r/<id>`**. *Optional swap: durable Neon/KV for multi-instance.* |
 
-### 🚧 Ongoing — mostly built, external tasks remain
+### 🚧 Ongoing — only external tasks remain
 | # | Module | Built so far / next |
 |---|---|---|
-| 07 | [Persistence & data model](ongoing/07-persistence-data-model.md) | **File-backed store (`.data/`) for sessions/events/runs** done. **Next: swap for durable Neon/KV; saved-run `/r/<id>` view.** |
-| 13 | [Submission & judging readiness](ongoing/13-submission-and-judging.md) | **Submission README + passing production build** done. **Next (your tasks): demo video, live deploy, screenshots.** |
+| 13 | [Submission & judging readiness](ongoing/13-submission-and-judging.md) | **README, passing build, [SUBMISSION.md](../SUBMISSION.md) write-up** done. **Next (your tasks only): demo video, live deploy, screenshots.** |
 
-*(No modules left in `planned/` — every module is implemented or ongoing.)*
+*(All 13 modules are implemented; `planned/` is empty and `ongoing/` holds only the user's external submission tasks.)*
 
 ---
 
 ## Cross-cutting decisions (locked)
 
 - **Persistence:** reuse **Neon/Postgres** (already in the stack) for saved runs + OHLCV cache.
-  Add a hot KV layer only if needed later. → [07](ongoing/07-persistence-data-model.md)
+  Add a hot KV layer only if needed later. → [07](implemented/07-persistence-data-model.md)
 - **Hosting/limits:** Vercel function timeout caps big universes. M0 stays synchronous with a
   universe cap (≤50 tokens); M1 moves large runs to **streamed/background** execution. → [05](implemented/05-api-layer.md)
 - **Auth:** **Sign-in with Solana** (wallet signature), not email — fits the product and feeds

@@ -18,7 +18,7 @@ discovery loop + Solana + delight on top.
 |---|---|---|
 | **Usefulness** (used next week?) | a backtester a trader runs | **daily "survivors" discovery** → used *daily*, not once; one-click **discover → backtest** loop; watchlists/alerts ([10](../implemented/10-discovery-leaderboard.md), [12](../implemented/12-ux-and-delight.md)) |
 | **Coingecko data at work** | uses OHLCV | **deep + exclusive use:** dead-pool OHLCV retention (the whole thesis), minute history, **exclusive megafilter**, pool trades, **token security** (`is_honeypot`, mint/freeze authority), holders, **`unique_traders`**; optional **WebSocket** live leaderboard prices ([02](../implemented/02-coingecko-client-cache.md), [10](../implemented/10-discovery-leaderboard.md)) |
-| **Execution** (run from README) | it runs | **one-command run**, seeded demo universe needs only a key, **persisted cache** = fast judge run, **tests**, a **live hosted URL** ([05](../implemented/05-api-layer.md), [07](../ongoing/07-persistence-data-model.md), [09](../implemented/09-testing-validation.md)) |
+| **Execution** (run from README) | it runs | **one-command run**, seeded demo universe needs only a key, **persisted cache** = fast judge run, **tests**, a **live hosted URL** ([05](../implemented/05-api-layer.md), [07](../implemented/07-persistence-data-model.md), [09](../implemented/09-testing-validation.md)) |
 | **Solana integration** | onchain data (network `solana`) | + **Sign-in with Solana**, **wallet execution-quality report**, a shareable **Blink/Action** ([08](../implemented/08-auth-solana-wallet.md), [12](../implemented/12-ux-and-delight.md)) |
 | **Design & demo** | clean UI | **Reality Check reveal**, **share cards**, no-wall first run, mobile, a tight **scripted 3-min story** ([12](../implemented/12-ux-and-delight.md)) |
 | **Track lens** (numbers right, risk handled) | fees + slippage shown | **survivorship-bias-free + sellability haircut + reconciled entry prices (V1) + minute intrabar fills + anti-overfit parameter sweep + every number verifiable to source** ([03](../implemented/03-simulation-engine.md), [04](../implemented/04-report-analytics.md), [09](../implemented/09-testing-validation.md)) |
@@ -32,7 +32,7 @@ discovery loop + Solana + delight are how we also exceed the *other* five instea
 - Self-serve **BYO-token backtest** ([01](../implemented/01-universe-sources.md), [05](../implemented/05-api-layer.md), [06](../implemented/06-frontend-ui.md))
 - Honest engine + **entry integrity** + **minute intrabar fills** + **parameter sweep** ([03](../implemented/03-simulation-engine.md), [04](../implemented/04-report-analytics.md))
 - **Discovery leaderboard**: top-5 survivors with the check log ([10](../implemented/10-discovery-leaderboard.md))
-- **Persisted OHLCV cache** so a judge's run is instant ([02](../implemented/02-coingecko-client-cache.md), [07](../ongoing/07-persistence-data-model.md))
+- **Persisted OHLCV cache** so a judge's run is instant ([02](../implemented/02-coingecko-client-cache.md), [07](../implemented/07-persistence-data-model.md))
 - **Solana:** Sign-in with Solana + a **share Blink** (minimum); wallet execution-quality if time ([08](../implemented/08-auth-solana-wallet.md))
 - **UX signatures:** Reality Check reveal, share cards, no-wall onboarding ([12](../implemented/12-ux-and-delight.md))
 - **Deliverables** below.
@@ -48,7 +48,9 @@ discovery loop + Solana + delight are how we also exceed the *other* five instea
 - [x] **Coingecko attribution** — UI footer badge + README.
 - [x] **Build + tests green** — `next build` passes (8 routes), 21/21 Vitest, `tsc` clean. Key safe
       (only `.env.example` tracked; no `CG-` key in the repo).
-- [x] **Docs** — the `Docs/{implemented,ongoing,planned}` tree is the design record.
+- [x] **Docs** — the `Docs/{implemented,ongoing}` tree is the design record (planned/ is empty).
+- [x] **Submission write-up** — `SUBMISSION.md` (judge-facing, ready to paste into Earn) with links placeholders.
+- [x] **Saved-run snapshots** `/r/<id>` for sharing frozen results (file-backed).
 - [ ] **Public GitHub repo** — local repo on `master`, **no remote yet** (needs the user's GitHub).
 - [ ] **Live app/demo URL** — deploy to Vercel with `COINGECKO_API_KEY` env (steps in README).
 - [ ] **Demo video ≤ 3 min** (script below) — user task.
