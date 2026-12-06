@@ -10,6 +10,11 @@ export interface CallInput {
   entryTs: number; // unix seconds (real alert time)
   entryPrice: number; // recorded price at alert
   entryLiquidityUsd: number; // recorded liquidity at alert
+  // Optional entry metrics for the entry-rule filter + funnel. <=0 / undefined = unknown (kept).
+  volume24hUsd?: number;
+  holderCount?: number;
+  top10Pct?: number;
+  ageHoursAtEntry?: number;
 }
 
 const SELLABLE_IMPACT_CEILING = 0.9; // >=90% impact => effectively unsellable (rug)
@@ -94,7 +99,13 @@ export function simulateCall(call: CallInput, candlesAll: Candle[], rules: RuleS
   const tokensValueAtEntry = rules.tradeUsd - entryFee - entrySlipUsd;
 
   const exitVal = tokensValueAtEntry * grossMultiple;
-  const exLiq = exitLiquidity(entryLiquidityUsd, entryPrice, exitPrice);
+  // Real traded volume in the 6h before exit — a pool that has gone quiet/dead can't absorb the
+  // sell. Time-based (not candle-count) so it's consistent across minute and hour granularity.
+  const EXIT_VOL_WINDOW_SEC = 6 * 3600;
+  const exitWindowVolumeUsd = candles
+    .filter((c) => c.ts <= (exitTs ?? 0) && c.ts > (exitTs ?? 0) - EXIT_VOL_WINDOW_SEC)
+    .reduce((s, c) => s + (c.volumeUsd || 0), 0);
+  const exLiq = exitLiquidity(entryLiquidityUsd, entryPrice, exitPrice, exitWindowVolumeUsd);
   const exitSlipFrac = priceImpact(exitVal, exLiq);
   const sellable = exitSlipFrac < SELLABLE_IMPACT_CEILING && exitVal > 0;
 

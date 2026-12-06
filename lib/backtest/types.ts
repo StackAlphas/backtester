@@ -69,6 +69,11 @@ export interface BacktestReport {
   meanRealizedMultiple: number;
   survivorshipDelta: number; // meanPaperPeak - meanRealizedMultiple.
   unsellableWinners: number; // "winners" on paper that couldn't actually be sold.
+  percentiles: { p10: number; p25: number; p50: number; p75: number; p90: number }; // realized multiple spread.
+  // Entry-rule survivorship funnel.
+  entryFunnel: { filter: string; dropped: number }[];
+  consideredCalls: number; // universe before entry filters.
+  passedFilters: number; // calls that passed entry filters (may exceed `ran` if limited).
   trades: TradeResult[];
   generatedAt: string;
   dataSource: string;

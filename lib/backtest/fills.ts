@@ -28,16 +28,25 @@ export function sideCost(tradeUsd: number, liquidityUsd: number, rules: RuleSet)
 }
 
 /**
- * Estimate pool liquidity at exit. We don't get per-candle reserves from OHLCV, so we
- * model reserves as roughly proportional to price (token reserve ~constant): a pump makes
- * the pool deeper (easier to sell), a collapse makes it shallow (hard/impossible to sell).
- * Conservative and defensible; documented as an assumption.
+ * Estimate pool liquidity at exit.
+ *
+ * We don't get per-candle reserves from OHLCV, so we combine two signals:
+ *  1. a price-proportional reserve proxy (a pump deepens the pool, a dump drains it), and
+ *  2. the real traded volume in the exit window — you cannot pull materially more than what
+ *     actually changes hands, so a pool whose volume has collapsed (dead/rugged) can't absorb
+ *     the sell no matter the quoted price.
+ *
+ * The binding constraint is the smaller of the two. Without the volume signal (proxy only) the
+ * price-proportional term alone can never breach the sellability ceiling — a paper "winner" in a
+ * dead pool would always look exitable — so the volume cap is what makes the rug case real.
  */
 export function exitLiquidity(
   entryLiquidityUsd: number,
   entryPrice: number,
-  exitPrice: number
+  exitPrice: number,
+  exitWindowVolumeUsd?: number
 ): number {
-  if (entryPrice <= 0) return entryLiquidityUsd;
-  return Math.max(entryLiquidityUsd * (exitPrice / entryPrice), 0);
+  const priceScaled = entryPrice <= 0 ? entryLiquidityUsd : Math.max(entryLiquidityUsd * (exitPrice / entryPrice), 0);
+  if (exitWindowVolumeUsd == null) return priceScaled;
+  return Math.max(Math.min(priceScaled, exitWindowVolumeUsd), 0);
 }

@@ -1,56 +1,79 @@
 # Stack Alpha Backtester
 
-**Honest, survivorship-bias-free strategy validation for Solana.**
+**Honest, realtime, survivorship-bias-free strategy validation for Solana — plus a live survivor
+leaderboard and a wallet execution-quality report.**
 
-A backtester that replays a token-scanning / trading rule set over real Solana pool history — **including the pools that have since died, which Coingecko retains** — and shows the true expectancy after fees and slippage, so traders stop fooling themselves with paper gains.
+Every Solana backtest lies, because the losers disappear. Dead pools, rugged tokens, and fills you
+couldn't actually have made vanish from history, so backtests show 3×/5× that were never real. Stack
+Alpha replays rules over **real Coingecko pool history — including pools that have since died, which
+Coingecko keeps** — and charges honest fees, slippage, and a sellability haircut, so you see what you
+could *actually* have banked.
 
 > Built for the **Long Tail: Trading & Financial Markets** track (Coingecko × Superteam, Solana, Dec 2026).
 
+![Dashboard](docs/screenshot-dashboard.png)
+![Reality Check](docs/screenshot-reality-check.png)
+
 ---
-
-## The problem
-
-Every Solana trading bot and screener looks like a winner, because the losers disappear. Dead pools, rugged tokens, and trades you couldn't actually have exited vanish from the history, so backtests show "2x/3x/5x" that were never real.
-
-We hit this ourselves: our live scanner's "winners" averaged a **1.41× paper peak nobody could bank**. This tool measures what you'd actually have made.
 
 ## What it does
 
-1. You give it a rule set (take-profit / stop-loss / trailing-stop, trade size, fees).
-2. It loads the **real calls** our live scanner fired — logged at discovery time for every candidate it saw, not just the survivors (so the universe is bias-free).
-3. For each call it pulls **Coingecko onchain OHLCV + trades** — *including pools that have since died* — and simulates entry at the real alert time and exit by the rules.
-4. It sizes every fill against pool liquidity so **slippage and fees are charged honestly**, and haircuts the exit when the pool couldn't actually absorb the sell.
-5. It reports the truth: win rate, median vs. mean return, max drawdown, per-trade fee/slippage drag, and a **survivorship delta** — the gap between the paper peak and what was realistically sellable.
-
-![Dashboard](docs/screenshot-dashboard.png)
-![Paper vs realized scatter](docs/screenshot-scatter.png)
+- **Top-survivor leaderboard (live).** Scans current Solana pools and surfaces the top memecoins that
+  are *young enough* (max-age selector: 24h / 7d / 2w / 1m), have **1,000+ real 24h traders**, and
+  **aren't rugs** (not a honeypot, no live freeze authority, sellable) — each with the transparent
+  checks that qualified it. One click backtests your rules on any of them.
+- **Realtime backtester.** Paste any Solana token (or pick a survivor) and test take-profit /
+  stop-loss / trailing rules over real history. Entry price is resolved live from Coingecko; fills
+  charge per-side fees and constant-product slippage; the exit is haircut by **real traded volume**
+  so a paper "winner" in a dead pool is correctly marked unsellable.
+- **The Reality Check + Reality Score.** The result animates the paper multiple ticking up, then
+  collapsing to what was realizable, with the survivorship gap. The Reality Score (0–100) is the
+  share of the paper peak you could actually bank.
+- **Robustness sweep.** A take-profit × stop-loss heatmap so you see a robust *region*, not one
+  overfit cell.
+- **Wallet execution-quality report.** Connect a Solana wallet (sign-in with Solana) and analyze your
+  own recent swaps against the market price at each fill — the hidden cost of slippage.
+- **Export & share.** CSV/JSON export and a shareable permalink that reproduces any run.
+- **Play / Pro** display modes (your choice): dopamine or dense-and-quiet.
 
 ## How Coingecko API is used
 
-Coingecko is the data engine — every number on screen comes from it. Server-side only (`x-cg-pro-api-key`, never shipped to the browser):
+Coingecko is the data engine — every number on screen comes from it, live. Server-side only
+(`x-cg-pro-api-key`, never shipped to the browser), with an in-process TTL cache (short for live
+feeds, session-long for immutable historical OHLCV).
 
 | Endpoint | Used for |
 |---|---|
-| `/onchain/networks/solana/pools/{pool}/ohlcv/{hour}` | Historical price path per call — **works for dead pools** |
-| `/onchain/networks/solana/pools/{pool}/trades` | Gauging realistic sell-side liquidity |
+| `/onchain/pools/megafilter?networks=solana` | Candidate discovery, server-side filtered (exclusive endpoint) |
+| `/onchain/networks/solana/new_pools`, `/trending_pools` | Candidate discovery (young + trending) |
+| `/onchain/networks/solana/tokens/{mint}/info` | Holders, top-10 concentration, `is_honeypot`, mint/freeze authority, launchpad, GT score |
 | `/onchain/networks/solana/tokens/{mint}/pools` | Resolving the canonical pool for a token |
-| `/ping` | Key liveness |
+| `/onchain/networks/solana/pools/{pool}/ohlcv/{hour\|minute}` | Price path per backtest — **works for dead pools**; minute candles for honest intrabar fills |
+| `/onchain/networks/solana/pools/{pool}/trades` | Sell-side liquidity context |
+| `/onchain/networks/solana/wallets/{address}/trades` | The wallet execution-quality report |
 
-**Why it's core:** a survivorship-bias-free backtest is *impossible* without a source that retains OHLCV for pools that have since died. Free sources (DexScreener, Birdeye) drop them. Coingecko keeps them — that retention is the whole foundation of this product.
+**Why it's core:** a survivorship-bias-free backtest is *impossible* without a source that retains
+OHLCV for pools that have since died. Free sources drop them; Coingecko keeps them — that retention
+is the whole foundation of this product.
 
 ## How Solana is used
 
-Solana-only. All data is Solana onchain (network `solana`): DEX pools, trades, and token data across Solana launchpads and DEXes. The strategy under test is our live Solana autopilot's exact rule set.
+Solana end to end. All market data is Solana onchain (network `solana`): DEX pools, trades, OHLCV,
+token security and holder data across Solana launchpads and DEXes. Beyond data, the user **connects a
+Solana wallet and signs a message to sign in** (verified server-side with Ed25519), which unlocks the
+**wallet execution-quality report** over their own onchain swaps.
 
-## How it works (methodology & assumptions)
+## Architecture
 
-Shown in the UI next to the results, because the track's lens is *"are the numbers right, and is the risk handled?"*:
+Single Next.js app — UI in `app/`, data APIs as Next route handlers in `app/api/*`, and the engine
+in `lib/` (universe sources, Coingecko client + cache, simulation, discovery, sweep, wallet
+execution, Solana auth). One command runs everything. The Coingecko key is server-only env (never
+`NEXT_PUBLIC_`, so it never reaches the client bundle). `lib/` is framework-neutral, so the API can
+be split into a standalone service later without touching the engine.
 
-- **Entry:** the real alert timestamp and recorded entry price from the scanner's log.
-- **Exit:** mirrors the live autopilot — take-profit (full exit at 2×), stop-loss, trailing stop, else "unresolved" at the end of the hold window.
-- **Intrabar tie-break:** if a stop and the take-profit both fall inside one candle, we assume the **stop filled first** (conservative).
-- **Fills:** constant-product price impact sized against pool reserves, plus swap + network fees, on both entry and exit.
-- **Sellability:** exit liquidity scales with price; if the pool can't absorb the sell (≥90% impact), the position is marked **unsellable** and recovers ~0 (honeypot/rug reality).
+```
+Browser ──▶ Next.js (app/ UI + app/api routes + lib/ engine) ──▶ Coingecko
+```
 
 ## Quickstart
 
@@ -58,6 +81,7 @@ Shown in the UI next to the results, because the track's lens is *"are the numbe
 npm install
 cp .env.example .env.local        # add your Coingecko API key
 npm run dev                        # http://localhost:3000
+npm test                          # engine unit tests (Vitest)
 ```
 
 `.env.local`:
@@ -66,21 +90,48 @@ COINGECKO_API_KEY=CG-...           # your key — never commit this
 COINGECKO_BASE_URL=https://pro-api.coingecko.com/api/v3
 ```
 
-The recorded-call snapshot (`data/recorded-calls.json`) is committed, so a fresh clone runs with **only a Coingecko key** — no database.
+The leaderboard and a demo backtest run on landing with just a Coingecko key — no database. A
+committed snapshot (`data/recorded-calls.json`) provides a zero-config bias-free demo universe; all
+other paths are live.
 
-Run a backtest from the API directly:
-```bash
-curl "http://localhost:3000/api/backtest?limit=40&tpPct=100&slPct=25"
-```
+## Deploy (Vercel)
 
-## Data provenance
+1. Push to a public GitHub repo.
+2. Import it in Vercel (Next.js is auto-detected — no config needed).
+3. Set environment variables in the Vercel project:
+   - `COINGECKO_API_KEY` = your key (server-only; never exposed to the client)
+   - `COINGECKO_BASE_URL` = `https://pro-api.coingecko.com/api/v3`
+4. Deploy. No database required — the engine uses an in-process cache per instance.
 
-`data/recorded-calls.json` is a read-only snapshot of the real calls our live Stack Alpha scanner fired (372 calls out of 124,532 candidates it logged). It was exported once with `scripts/export-recorded-calls.ts` against the scanner's Postgres; the app itself never touches a database.
+> Note: the backtest/discovery routes declare a longer `maxDuration` for large runs. On Vercel's
+> smaller tiers a very large cold run can hit the function time limit; the demo-universe run is
+> sized to finish quickly and single-token runs are fast.
 
-## Built from Dec 1
+### API routes
 
-This is a **new, standalone project** built for the hackathon (first commit Dec 2026). It is separate from the existing Stack Alpha scanner/bot; it only *reads a snapshot* of that system's recorded calls as its bias-free test universe. The backtester engine, fill model, API, and UI are all new.
+`POST /api/backtest` · `GET /api/discovery` · `POST /api/sweep` · `GET /api/trade-path` ·
+`POST /api/auth/solana` · `GET /api/wallet/execution` · `GET /api/og`
+
+## Methodology & assumptions (shown next to results)
+
+- **Entry:** resolved from the real Coingecko candle at the entry time (validated against the candle
+  hi/lo band, since volatile hours make the close misleading).
+- **Intrabar fills:** minute candles over the first 16h of the hold (hourly after) so take-profit vs
+  stop-loss ordering is honest; conservative stop-first tie-break inside the finest candle.
+- **Fills:** constant-product price impact sized against pool reserves, plus swap + network fees, on
+  both sides.
+- **Sellability:** exit depth is capped by **real traded volume** in the 6h around exit — a pool whose
+  volume has collapsed can't absorb the sell, so its paper "winner" is marked unsellable (recovers ~0).
+- **Reality Score:** the share of the mean paper peak that survived into mean realized return.
+
+## Built from 1 Dec 2026
+
+New, standalone project built for the hackathon. It is separate from the pre-existing Stack Alpha
+scanner; it only *reads a committed snapshot* of that scanner's recorded calls as one bias-free demo
+universe. The engine, fill model, discovery screener, wallet sign-in + execution report, API, and UI
+are all new.
 
 ## Attribution
 
-Market data by [Coingecko](https://www.coingecko.com). This product uses the Coingecko API but is not endorsed or certified by Coingecko.
+Market data by [Coingecko](https://www.coingecko.com). This product uses the Coingecko API but is not
+endorsed or certified by Coingecko. Not financial advice — results show methodology, not a recommendation.

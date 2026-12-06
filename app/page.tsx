@@ -1,244 +1,920 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { DEFAULT_RULESET } from '@/lib/ruleset';
 import type { BacktestReport, RuleSet, TradeResult } from '@/lib/backtest/types';
 
-const RULE_FIELDS: { key: keyof RuleSet; label: string; group: 'entry' | 'exit' | 'fills' }[] = [
-  { key: 'tpPct', label: 'Take-profit %', group: 'exit' },
-  { key: 'slPct', label: 'Stop-loss %', group: 'exit' },
-  { key: 'trailPct', label: 'Trailing %', group: 'exit' },
-  { key: 'maxHoldDays', label: 'Max hold (days)', group: 'exit' },
-  { key: 'tradeUsd', label: 'Trade size $', group: 'fills' },
-  { key: 'swapFeeBps', label: 'Swap fee bps', group: 'fills' },
+type MaxAge = '24h' | '7d' | '2w' | '1m';
+
+interface Check { label: string; pass: boolean; detail: string }
+interface Survivor {
+  poolAddress: string;
+  mint: string;
+  symbol: string;
+  name: string;
+  ageDays: number | null;
+  uniqueTraders24h: number;
+  liquidityUsd: number;
+  priceChange24hPct: number;
+  gtScore: number | null;
+  checks: Check[];
+}
+interface DiscoveryResult {
+  maxAge: MaxAge;
+  scanned: number;
+  qualified: number;
+  top: Survivor[];
+  dataSource: string;
+  generatedAt: string;
+}
+
+interface SweepCell {
+  tpPct: number; slPct: number; winRate: number;
+  medianRealized: number; totalPnlUsd: number; survivorshipDelta: number; resolved: number;
+}
+interface SweepResult {
+  tpValues: number[]; slValues: number[]; cells: SweepCell[];
+  best: SweepCell | null; generatedAt: string; dataSource: string;
+}
+
+interface ExecTrade {
+  ts: number; kind: 'buy' | 'sell'; tokenAddress: string; dex: string;
+  fillPriceUsd: number; marketPriceUsd: number; slippageBps: number; hiddenCostUsd: number; volumeUsd: number;
+}
+interface ExecReport {
+  wallet: string; analyzed: number; priced: number; totalVolumeUsd: number;
+  totalHiddenCostUsd: number; avgSlippageBps: number; trades: ExecTrade[]; generatedAt: string; dataSource: string;
+}
+
+const RULE_FIELDS: { key: keyof RuleSet; label: string; hint: string }[] = [
+  { key: 'tpPct', label: 'Take-profit', hint: '%' },
+  { key: 'slPct', label: 'Stop-loss', hint: '%' },
+  { key: 'trailPct', label: 'Trailing', hint: '%' },
+  { key: 'maxHoldDays', label: 'Max hold', hint: 'days' },
+  { key: 'tradeUsd', label: 'Trade size', hint: '$' },
+  { key: 'swapFeeBps', label: 'Swap fee', hint: 'bps' },
 ];
+const ENTRY_FIELDS: { key: keyof RuleSet; label: string; hint: string }[] = [
+  { key: 'minLiquidityUsd', label: 'Min liquidity', hint: '$' },
+  { key: 'minVolume24hUsd', label: 'Min 24h vol', hint: '$' },
+  { key: 'minHolders', label: 'Min holders', hint: '#' },
+  { key: 'maxTop10Pct', label: 'Max top-10', hint: '%' },
+  { key: 'minAgeMinutes', label: 'Min age', hint: 'min' },
+  { key: 'maxAgeHours', label: 'Max age', hint: 'h' },
+];
+const AGES: MaxAge[] = ['24h', '7d', '2w', '1m'];
 
 const fmtX = (n: number) => `${n.toFixed(2)}×`;
 const fmtPct = (n: number) => `${(n * 100).toFixed(0)}%`;
-const fmtUsd = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`;
+const fmtUsd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(n).toFixed(2)}`;
+const compact = (n: number) =>
+  n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(0)}k` : `$${n.toFixed(0)}`;
+
+// Same-origin API by default (single Next app). Set NEXT_PUBLIC_API_URL to point at a separate API.
+const API = process.env.NEXT_PUBLIC_API_URL ?? '';
+
+function downloadFile(name: string, content: string, type: string) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function toCsv(report: BacktestReport): string {
+  const head = ['token', 'mint', 'pool', 'paperPeak', 'realized', 'exit', 'sellable', 'feeUsd', 'slippageUsd', 'pnlUsd', 'candles'];
+  const rows = report.trades.map((t) =>
+    [t.symbol ?? '', t.tokenAddress, t.poolAddress, t.paperPeakMultiple, t.realizedMultiple, t.exitReason, t.sellable, t.feeUsd, t.slippageUsd, t.pnlUsd, t.candles]
+      .map((v) => `${v}`.replace(/,/g, ';'))
+      .join(',')
+  );
+  return [head.join(','), ...rows].join('\n');
+}
 
 export default function Home() {
+  const [mode, setMode] = useState<'play' | 'pro'>('play');
   const [rules, setRules] = useState<RuleSet>(DEFAULT_RULESET);
-  const [limit, setLimit] = useState(40);
+
+  const [maxAge, setMaxAge] = useState<MaxAge>('7d');
+  const [disco, setDisco] = useState<DiscoveryResult | null>(null);
+  const [discoLoading, setDiscoLoading] = useState(false);
+  const [discoErr, setDiscoErr] = useState<string | null>(null);
+
   const [report, setReport] = useState<BacktestReport | null>(null);
+  const [reportLabel, setReportLabel] = useState('');
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [customMint, setCustomMint] = useState('');
 
-  const run = useCallback(async () => {
-    setLoading(true);
-    setErr(null);
-    try {
-      const r = await fetch('/api/backtest', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ rules, limit }),
-      });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      setReport(await r.json());
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'failed');
-    } finally {
-      setLoading(false);
-    }
-  }, [rules, limit]);
+  const [sweep, setSweep] = useState<SweepResult | null>(null);
+  const [sweepLoading, setSweepLoading] = useState(false);
+
+  const [lastUniverse, setLastUniverse] = useState<Record<string, unknown>>({ kind: 'snapshot' });
+  const [copied, setCopied] = useState(false);
+
+  const [wallet, setWallet] = useState<string | null>(null);
+  const [walletBusy, setWalletBusy] = useState(false);
+  const [exec, setExec] = useState<ExecReport | null>(null);
+  const [execLoading, setExecLoading] = useState(false);
+  const [drill, setDrill] = useState<TradeResult | null>(null);
 
   useEffect(() => {
-    run();
+    const saved = typeof localStorage !== 'undefined' && localStorage.getItem('mode');
+    if (saved === 'pro' || saved === 'play') setMode(saved);
+  }, []);
+  const setModeP = (m: 'play' | 'pro') => {
+    setMode(m);
+    try { localStorage.setItem('mode', m); } catch {}
+  };
+
+  const loadDiscovery = useCallback(async (age: MaxAge) => {
+    setDiscoLoading(true);
+    setDiscoErr(null);
+    try {
+      const r = await fetch(`${API}/api/discovery?maxAge=${age}`);
+      const j = await r.json();
+      if (j.error) throw new Error(j.error);
+      setDisco(j);
+    } catch (e) {
+      setDiscoErr(e instanceof Error ? e.message : 'discovery failed');
+    } finally {
+      setDiscoLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { loadDiscovery(maxAge); }, [maxAge, loadDiscovery]);
+
+  const runBacktest = useCallback(
+    async (body: Record<string, unknown>, label: string, rulesOverride?: RuleSet) => {
+      const useRules = rulesOverride ?? rules;
+      if (rulesOverride) setRules(rulesOverride);
+      setLastUniverse((body.universe as Record<string, unknown>) ?? { kind: 'snapshot' });
+      setLoading(true);
+      setErr(null);
+      setReportLabel(label);
+      try {
+        const r = await fetch(`${API}/api/backtest`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ...body, rules: useRules }),
+        });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const j = await r.json();
+        if (j.error) throw new Error(j.error);
+        setReport(j);
+        if (typeof document !== 'undefined')
+          setTimeout(() => document.getElementById('report')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : 'failed');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [rules]
+  );
+
+  const backtestToken = (s: Survivor) =>
+    runBacktest(
+      { universe: { kind: 'token-list', items: [{ mint: s.mint, pool: s.poolAddress, symbol: s.symbol }], basis: { kind: 'earliest' } } },
+      `${s.symbol} · live`
+    );
+
+  const backtestCustom = () => {
+    const mint = customMint.trim();
+    if (!mint) return;
+    runBacktest(
+      { universe: { kind: 'token-list', items: [{ mint }], basis: { kind: 'earliest' } } },
+      `${mint.slice(0, 6)}… · live`
+    );
+  };
+
+  const runDemo = () => runBacktest({ universe: { kind: 'snapshot' }, limit: 24 }, 'Demo universe · bias-free recorded calls');
+
+  const runSweepFn = useCallback(async () => {
+    setSweepLoading(true);
+    setErr(null);
+    try {
+      const r = await fetch(`${API}/api/sweep`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ universe: { kind: 'snapshot' }, rules, limit: 40 }),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const j = await r.json();
+      if (j.error) throw new Error(j.error);
+      setSweep(j);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'sweep failed');
+    } finally {
+      setSweepLoading(false);
+    }
+  }, [rules]);
+
+  const applyCell = (c: SweepCell) => setRules((r) => ({ ...r, tpPct: c.tpPct, slPct: c.slPct }));
+
+  // Restore a previously connected wallet from local storage (no server session cookie).
+  useEffect(() => {
+    try { const w = localStorage.getItem('wallet'); if (w) setWallet(w); } catch {}
+  }, []);
+
+  const connectWallet = async () => {
+    const provider = (window as unknown as { solana?: any }).solana;
+    if (!provider) {
+      setErr('No Solana wallet detected — install Phantom or Backpack.');
+      return;
+    }
+    setWalletBusy(true);
+    setErr(null);
+    try {
+      await provider.connect();
+      const pubkey: string = provider.publicKey.toString();
+      const message = `Sign in to Stack Alpha Backtester\nts:${Date.now()}\nnonce:${Math.random().toString(36).slice(2)}`;
+      const signed = await provider.signMessage(new TextEncoder().encode(message), 'utf8');
+      const signature = Array.from(signed.signature as Uint8Array);
+      const r = await fetch(`${API}/api/auth/solana`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ pubkey, message, signature }),
+      });
+      const j = await r.json();
+      if (j.wallet) {
+        setWallet(j.wallet);
+        try { localStorage.setItem('wallet', j.wallet); } catch {}
+      } else setErr(j.error || 'sign-in failed');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'wallet connection cancelled');
+    } finally {
+      setWalletBusy(false);
+    }
+  };
+
+  const disconnectWallet = async () => {
+    try { (window as unknown as { solana?: any }).solana?.disconnect?.(); } catch {}
+    try { localStorage.removeItem('wallet'); } catch {}
+    setWallet(null);
+    setExec(null);
+  };
+
+  const analyzeExec = async () => {
+    if (!wallet) return;
+    setExecLoading(true);
+    setErr(null);
+    try {
+      const r = await fetch(`${API}/api/wallet/execution?address=${wallet}`);
+      const j = await r.json();
+      if (j.error) throw new Error(j.error);
+      setExec(j);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'execution analysis failed');
+    } finally {
+      setExecLoading(false);
+    }
+  };
+
+  const shortAddr = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+
+  const shareCard = () => {
+    if (!report) return;
+    const p = new URLSearchParams({
+      score: String(realityScore),
+      paper: report.meanPaperPeak.toFixed(2),
+      real: report.meanRealizedMultiple.toFixed(2),
+      win: String(Math.round(report.winRate * 100)),
+      delta: report.survivorshipDelta.toFixed(2),
+      label: reportLabel,
+    });
+    window.open(`/api/og?${p.toString()}`, '_blank');
+  };
+  const exportCsv = () => report && downloadFile('stack-alpha-backtest.csv', toCsv(report), 'text/csv');
+  const exportJson = () => report && downloadFile('stack-alpha-backtest.json', JSON.stringify(report, null, 2), 'application/json');
+  const copyLink = () => {
+    const p = new URLSearchParams();
+    p.set('tp', String(rules.tpPct)); p.set('sl', String(rules.slPct)); p.set('tr', String(rules.trailPct));
+    p.set('hold', String(rules.maxHoldDays)); p.set('size', String(rules.tradeUsd)); p.set('fee', String(rules.swapFeeBps));
+    const u = lastUniverse as { kind?: string; items?: { mint?: string; pool?: string }[] };
+    if (u?.kind === 'token-list' && u.items?.[0]?.mint) {
+      p.set('t', u.items[0].mint);
+      if (u.items[0].pool) p.set('pool', u.items[0].pool);
+    } else {
+      p.set('demo', '1');
+    }
+    const url = `${window.location.origin}${window.location.pathname}?${p.toString()}`;
+    navigator.clipboard?.writeText(url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+
+  // Rehydrate a shared run from the URL once on load.
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    if (![...sp.keys()].length) return;
+    const r: RuleSet = { ...DEFAULT_RULESET };
+    const num = (k: string, key: keyof RuleSet) => {
+      const v = sp.get(k);
+      if (v != null && Number.isFinite(Number(v))) (r as unknown as Record<string, number>)[key] = Number(v);
+    };
+    num('tp', 'tpPct'); num('sl', 'slPct'); num('tr', 'trailPct');
+    num('hold', 'maxHoldDays'); num('size', 'tradeUsd'); num('fee', 'swapFeeBps');
+    const t = sp.get('t');
+    if (t) {
+      runBacktest({ universe: { kind: 'token-list', items: [{ mint: t, pool: sp.get('pool') || undefined }], basis: { kind: 'earliest' } } }, `${t.slice(0, 6)}… · shared`, r);
+    } else if (sp.get('demo')) {
+      runBacktest({ universe: { kind: 'snapshot' }, limit: 40 }, 'Demo universe · shared', r);
+    } else {
+      setRules(r);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const realityScore = report && report.meanPaperPeak > 0
+    ? Math.max(0, Math.min(100, Math.round((report.meanRealizedMultiple / report.meanPaperPeak) * 100)))
+    : 0;
+
   return (
-    <div className="viz-root">
+    <div className={`root ${mode}`}>
       <style>{CSS}</style>
+      <div className="bg-orbs" aria-hidden />
       <main className="wrap">
         <header className="head">
-          <div>
-            <h1>Stack Alpha Backtester</h1>
-            <p className="sub">
-              Survivorship-bias-free strategy validation on Solana. Replays real scanner calls over
-              Coingecko onchain history — including pools that have since died — and charges honest
-              fees &amp; slippage.
-            </p>
+          <div className="brand">
+            <div className="logo">◇</div>
+            <div>
+              <div className="brand-name">Stack Alpha</div>
+              <div className="brand-tag">Honest Solana backtesting</div>
+            </div>
           </div>
-          <span className="attr">Data by Coingecko</span>
+          <div className="head-right">
+            {wallet ? (
+              <button className="wallet on" onClick={disconnectWallet} title="Disconnect wallet">
+                <i /> {shortAddr(wallet)}
+              </button>
+            ) : (
+              <button className="wallet" onClick={connectWallet} disabled={walletBusy}>
+                {walletBusy ? 'Connecting…' : 'Connect wallet'}
+              </button>
+            )}
+            <div className="seg" role="tablist" aria-label="Display mode">
+              <button className={mode === 'play' ? 'on' : ''} onClick={() => setModeP('play')}>Play</button>
+              <button className={mode === 'pro' ? 'on' : ''} onClick={() => setModeP('pro')}>Pro</button>
+            </div>
+          </div>
         </header>
 
-        <section className="controls">
-          {RULE_FIELDS.map((f) => (
-            <label key={f.key} className="ctrl">
-              <span>{f.label}</span>
-              <input
-                type="number"
-                value={rules[f.key]}
-                onChange={(e) =>
-                  setRules((r) => ({ ...r, [f.key]: Number(e.target.value) }))
-                }
-              />
-            </label>
-          ))}
-          <label className="ctrl">
-            <span>Calls to run</span>
-            <input
-              type="number"
-              value={limit}
-              min={1}
-              max={372}
-              onChange={(e) => setLimit(Number(e.target.value))}
-            />
-          </label>
-          <button className="run" onClick={run} disabled={loading}>
-            {loading ? 'Running…' : 'Run backtest'}
-          </button>
+        <section className="hero">
+          <h1>See what you&apos;d <em>actually</em> have banked.</h1>
+          <p>
+            Every Solana backtest lies — the losers disappear. This one replays real pool history,
+            including tokens that have since died, and charges honest fees, slippage, and a
+            sellability haircut. Discover tokens that truly survived, then test your exit rules.
+          </p>
+          <span className="live-badge"><i /> Live Coingecko data</span>
         </section>
 
-        {err && <p className="err">Error: {err}</p>}
+        {/* ---------- Discovery ---------- */}
+        <section className="block">
+          <div className="block-head">
+            <div>
+              <h2>Top survivors</h2>
+              <p className="dim">
+                Live memecoins no older than your window, with 1,000+ real 24h traders, that aren&apos;t rugs.
+              </p>
+            </div>
+            <div className="pills">
+              {AGES.map((a) => (
+                <button key={a} className={`pill ${a === maxAge ? 'on' : ''}`} onClick={() => setMaxAge(a)}>{a}</button>
+              ))}
+            </div>
+          </div>
 
-        {report && (
-          <>
-            <section className="kpis">
-              <Kpi
-                label="Survivorship delta"
-                value={`${report.survivorshipDelta >= 0 ? '+' : ''}${report.survivorshipDelta.toFixed(2)}×`}
-                tone="critical"
-                hint={`paper ${fmtX(report.meanPaperPeak)} vs real ${fmtX(report.meanRealizedMultiple)}`}
-              />
-              <Kpi label="Win rate" value={fmtPct(report.winRate)} tone="neutral" hint={`${report.resolved} resolved trades`} />
-              <Kpi
-                label="Mean realized"
-                value={fmtX(report.meanRealized)}
-                tone={report.meanRealized >= 1 ? 'good' : 'critical'}
-                hint={`median ${fmtX(report.medianRealized)}`}
-              />
-              <Kpi
-                label="Total PnL"
-                value={fmtUsd(report.totalPnlUsd)}
-                tone={report.totalPnlUsd >= 0 ? 'good' : 'critical'}
-                hint={`on $${rules.tradeUsd}/trade`}
-              />
-              <Kpi label="Max drawdown" value={`${report.maxDrawdownPct.toFixed(0)}%`} tone="neutral" hint="peak-to-trough" />
-              <Kpi
-                label="Unsellable 'winners'"
-                value={String(report.unsellableWinners)}
-                tone="critical"
-                hint="hit 2× on paper, couldn't exit"
-              />
-            </section>
+          {discoLoading && <div className="skeleton-row">{[0, 1, 2].map((i) => <div key={i} className="skeleton" />)}</div>}
+          {discoErr && <p className="error">Discovery error: {discoErr}</p>}
+          {disco && !discoLoading && (
+            <>
+              <p className="dim scan-line">
+                Scanned <b>{disco.scanned}</b> live pools · <b>{disco.qualified}</b> qualified · top {disco.top.length}
+              </p>
+              {disco.top.length === 0 ? (
+                <div className="empty">
+                  Nothing cleared every check for this window right now — that scarcity is the honest
+                  signal. Try a longer max age.
+                </div>
+              ) : (
+                <div className="cards">
+                  {disco.top.map((s) => (
+                    <SurvivorCard key={s.poolAddress} s={s} onBacktest={() => backtestToken(s)} busy={loading} />
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </section>
 
-            <section className="panel">
-              <div className="panel-head">
-                <h2>Paper peak vs. realized — every trade</h2>
-                <p className="sub">
-                  Each dot is one call. The diagonal is break-even honesty (realized = paper peak).
-                  Every dot below it is value the chart showed but you couldn&apos;t bank.
+        {/* ---------- Your strategy ---------- */}
+        <section className="block">
+          <div className="block-head">
+            <div>
+              <h2>Your strategy</h2>
+              <p className="dim">Set the exit rules once; they apply to every backtest below.</p>
+            </div>
+          </div>
+          <div className="rules">
+            {RULE_FIELDS.map((f) => (
+              <label key={f.key} className="field">
+                <span className="field-label">{f.label}</span>
+                <span className="field-input">
+                  <input type="number" value={rules[f.key]} onChange={(e) => setRules((r) => ({ ...r, [f.key]: Number(e.target.value) }))} />
+                  <i>{f.hint}</i>
+                </span>
+              </label>
+            ))}
+          </div>
+          <details className="entry-filters">
+            <summary>Entry filters (which candidates get traded)</summary>
+            <div className="rules">
+              {ENTRY_FIELDS.map((f) => (
+                <label key={f.key} className="field">
+                  <span className="field-label">{f.label}</span>
+                  <span className="field-input">
+                    <input type="number" value={rules[f.key]} onChange={(e) => setRules((r) => ({ ...r, [f.key]: Number(e.target.value) }))} />
+                    <i>{f.hint}</i>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </details>
+          <div className="run-row">
+            <div className="paste">
+              <input
+                placeholder="Paste a Solana token mint to backtest…"
+                value={customMint}
+                onChange={(e) => setCustomMint(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && backtestCustom()}
+              />
+              <button className="btn ghost" onClick={backtestCustom} disabled={loading || !customMint.trim()}>Backtest token</button>
+            </div>
+            <button className="btn ghost" onClick={runDemo} disabled={loading}>
+              {loading ? 'Running…' : 'Run demo universe'}
+            </button>
+            <button className="btn ghost" onClick={runSweepFn} disabled={sweepLoading}>
+              {sweepLoading ? 'Sweeping…' : 'Sweep TP × SL'}
+            </button>
+          </div>
+        </section>
+
+        {wallet && (
+          <section className="block">
+            <div className="block-head">
+              <div>
+                <h2>Your execution quality</h2>
+                <p className="dim">
+                  Your recent swaps vs the market price at each fill — the hidden cost of slippage,
+                  the same honesty lens applied to your own trades.
                 </p>
               </div>
-              <Scatter trades={report.trades.filter((t) => t.candles > 0)} />
-              <Legend />
-            </section>
-
-            <section className="panel">
-              <div className="panel-head">
-                <h2>Trades ({report.resolved} resolved · {report.skippedNoData} no data)</h2>
-                <p className="sub">
-                  Assumptions: entry at the real alert time &amp; recorded price; intrabar ties resolve
-                  stop-first (conservative); exit liquidity scales with price; unsellable ⇒ ~0 recovered.
-                </p>
-              </div>
-              <TradeTable trades={report.trades} />
-            </section>
-
-            <footer className="foot">
-              Universe: {report.universe.totalCandidatesLogged.toLocaleString()} candidates logged ·{' '}
-              {report.universe.calls} became calls. {report.dataSource}. Generated{' '}
-              {new Date(report.generatedAt).toLocaleString()}.
-            </footer>
-          </>
+              <button className="btn ghost" onClick={analyzeExec} disabled={execLoading}>
+                {execLoading ? 'Analyzing…' : 'Analyze my swaps'}
+              </button>
+            </div>
+            {exec && <ExecPanel exec={exec} />}
+          </section>
         )}
+
+        {sweep && (
+          <section className="block">
+            <div className="block-head">
+              <div>
+                <h2>Robustness sweep</h2>
+                <p className="dim">
+                  Median realized across take-profit × stop-loss on the demo universe. A good strategy
+                  shows a broad green region, not one lucky cell — click any cell to apply it.
+                </p>
+              </div>
+            </div>
+            <SweepHeatmap sweep={sweep} onPick={applyCell} />
+          </section>
+        )}
+
+        {err && <p className="error">Error: {err}</p>}
+
+        {/* ---------- Report ---------- */}
+        <div id="report" />
+        {report && (
+          <section className="block report">
+            <div className="block-head">
+              <div>
+                <h2>Result</h2>
+                <p className="dim">{reportLabel}</p>
+              </div>
+              <div className="actions">
+                <button className="btn ghost sm" onClick={shareCard}>Share card</button>
+                <button className="btn ghost sm" onClick={copyLink}>{copied ? 'Copied ✓' : 'Copy link'}</button>
+                <button className="btn ghost sm" onClick={exportCsv}>CSV</button>
+                <button className="btn ghost sm" onClick={exportJson}>JSON</button>
+              </div>
+            </div>
+
+            {mode === 'play' && (
+              <RealityCheck
+                paper={report.meanPaperPeak}
+                real={report.meanRealizedMultiple}
+                delta={report.survivorshipDelta}
+                unsellable={report.unsellableWinners}
+                runId={report.generatedAt}
+              />
+            )}
+
+            <RealityScore
+              score={realityScore}
+              paper={report.meanPaperPeak}
+              real={report.meanRealizedMultiple}
+              delta={report.survivorshipDelta}
+            />
+
+            <div className="tiles">
+              <Tile label="Win rate" value={fmtPct(report.winRate)} sub={`${report.resolved} resolved`} />
+              <Tile label="Mean realized" value={fmtX(report.meanRealized)} sub={`median ${fmtX(report.medianRealized)}`} tone={report.meanRealized >= 1 ? 'good' : 'bad'} />
+              <Tile label="Total PnL" value={fmtUsd(report.totalPnlUsd)} sub={`$${rules.tradeUsd}/trade`} tone={report.totalPnlUsd >= 0 ? 'good' : 'bad'} />
+              <Tile label="Max drawdown" value={`${report.maxDrawdownPct.toFixed(0)}%`} sub="peak-to-trough" />
+              <Tile label="Unsellable winners" value={String(report.unsellableWinners)} sub="2× on paper, couldn't exit" tone={report.unsellableWinners > 0 ? 'bad' : undefined} />
+            </div>
+
+            {report.entryFunnel && report.entryFunnel.some((f) => f.dropped > 0) && (
+              <div className="card">
+                <div className="card-title">Entry funnel</div>
+                <p className="dim">
+                  {report.consideredCalls.toLocaleString()} candidates → {report.passedFilters.toLocaleString()} passed your
+                  entry rules → {report.ran.toLocaleString()} simulated.
+                </p>
+                <div className="funnel">
+                  {report.entryFunnel.filter((f) => f.dropped > 0).map((f) => (
+                    <div key={f.filter} className="funnel-row"><span>{f.filter}</span><b className="bad">−{f.dropped}</b></div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {report.percentiles && (
+              <div className="card">
+                <div className="card-title">Realized distribution</div>
+                <div className="dist">
+                  {([['p10', report.percentiles.p10], ['p25', report.percentiles.p25], ['median', report.percentiles.p50], ['p75', report.percentiles.p75], ['p90', report.percentiles.p90]] as [string, number][]).map(([k, v]) => (
+                    <div key={k} className="dist-item">
+                      <span className="dist-k">{k}</span>
+                      <span className={`dist-v ${v >= 1 ? 'good' : 'bad'}`}>{fmtX(v)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {mode === 'play' && report.trades.some((t) => t.candles > 0) && (
+              <div className="card chart-card">
+                <div className="card-title">Paper peak vs. realized</div>
+                <p className="dim">Each dot is one trade. Below the diagonal is value the chart showed but you couldn&apos;t bank.</p>
+                <Scatter trades={report.trades.filter((t) => t.candles > 0)} />
+                <Legend />
+              </div>
+            )}
+
+            <div className="card">
+              <div className="card-title">Trades · {report.resolved} resolved · {report.skippedNoData} no data</div>
+              <p className="dim">Entry at first candle; intrabar ties resolve stop-first; exit depth capped by real traded volume; unsellable ⇒ ~0 recovered. Click a row to replay the trade.</p>
+              <TradeTable trades={report.trades} onSelect={setDrill} />
+            </div>
+
+            <p className="foot">
+              {report.universe.calls} calls from {report.universe.totalCandidatesLogged.toLocaleString()} candidates ·{' '}
+              {report.dataSource} · {new Date(report.generatedAt).toLocaleString()}
+            </p>
+          </section>
+        )}
+
+        <footer className="page-foot">
+          Market data by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">Coingecko</a>.
+          Not financial advice — results show methodology, not a recommendation.
+        </footer>
       </main>
+      {drill && report && <TradeDrill trade={drill} ruleSet={report.ruleSet} onClose={() => setDrill(null)} />}
     </div>
   );
 }
 
-function Kpi({
-  label,
-  value,
-  hint,
-  tone,
-}: {
-  label: string;
-  value: string;
-  hint: string;
-  tone: 'good' | 'critical' | 'neutral';
-}) {
+function TradeDrill({ trade, ruleSet, onClose }: { trade: TradeResult; ruleSet: RuleSet; onClose: () => void }) {
+  const [path, setPath] = useState<{ ts: number; h: number; l: number; c: number }[] | null>(null);
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+
+  useEffect(() => {
+    let on = true;
+    setState('loading');
+    fetch(`${API}/api/trade-path?pool=${trade.poolAddress}&entryTs=${trade.entryTs}&days=${ruleSet.maxHoldDays}`)
+      .then((r) => r.json())
+      .then((j) => {
+        if (!on) return;
+        if (j.error || !j.path?.length) setState('error');
+        else { setPath(j.path); setState('ready'); }
+      })
+      .catch(() => on && setState('error'));
+    return () => { on = false; };
+  }, [trade, ruleSet]);
+
+  const tp = trade.entryPrice * (1 + ruleSet.tpPct / 100);
+  const sl = trade.entryPrice * (1 - ruleSet.slPct / 100);
+
   return (
-    <div className="kpi">
-      <span className="kpi-label">{label}</span>
-      <span className={`kpi-value tone-${tone}`}>{value}</span>
-      <span className="kpi-hint">{hint}</span>
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <button className="modal-close" onClick={onClose}>✕</button>
+        <div className="card-title">{trade.symbol || trade.tokenAddress.slice(0, 6)} · trade replay</div>
+        <p className="dim">
+          Entry {fmtX(1)} → exit {fmtX(trade.realizedMultiple)} ({trade.exitReason.replace('_', ' ')}
+          {!trade.sellable ? ', unsellable' : ''}) · paper peak {fmtX(trade.paperPeakMultiple)}
+        </p>
+        {state === 'loading' && <p className="muted">Loading price path…</p>}
+        {state === 'error' && <p className="muted">No price path available for this trade.</p>}
+        {state === 'ready' && path && <TradePathChart path={path} entry={trade.entryPrice} tp={tp} sl={sl} exitTs={trade.exitTs} exitPrice={trade.exitPrice} />}
+      </div>
+    </div>
+  );
+}
+
+function TradePathChart({ path, entry, tp, sl, exitTs, exitPrice }: { path: { ts: number; h: number; l: number; c: number }[]; entry: number; tp: number; sl: number; exitTs: number | null; exitPrice: number | null }) {
+  const W = 660, H = 320, pad = 46;
+  const hi = Math.max(tp, ...path.map((p) => p.h));
+  const lo = Math.min(sl, ...path.map((p) => p.l));
+  const span = hi - lo || 1;
+  const x = (i: number) => pad + (i / Math.max(1, path.length - 1)) * (W - pad * 2);
+  const y = (v: number) => H - pad - ((v - lo) / span) * (H - pad * 2);
+  const line = path.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(p.c).toFixed(1)}`).join(' ');
+  const exitIdx = exitTs ? path.findIndex((p) => p.ts >= exitTs) : -1;
+  const lvl = (v: number, label: string, color: string, dash: string) => (
+    <g>
+      <line x1={pad} y1={y(v)} x2={W - pad} y2={y(v)} stroke={color} strokeDasharray={dash} opacity={0.8} />
+      <text x={W - pad} y={y(v) - 4} className="tk" textAnchor="end" fill={color}>{label}</text>
+    </g>
+  );
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="scatter" role="img" aria-label="Trade price path">
+      {lvl(entry, 'entry', 'var(--text-faint)', '')}
+      {lvl(tp, 'take-profit', 'var(--good)', '5 4')}
+      {lvl(sl, 'stop', 'var(--stop)', '5 4')}
+      <path d={line} fill="none" stroke="var(--accent)" strokeWidth={1.8} />
+      {exitIdx >= 0 && exitPrice != null && (
+        <circle cx={x(exitIdx)} cy={y(exitPrice)} r={5.5} fill="var(--bad)" stroke="var(--bg-elev)" strokeWidth={1.5}>
+          <title>exit</title>
+        </circle>
+      )}
+    </svg>
+  );
+}
+
+function RealityCheck({ paper, real, delta, unsellable, runId }: { paper: number; real: number; delta: number; unsellable: number; runId: string }) {
+  const [val, setVal] = useState(real);
+  const [collapsed, setCollapsed] = useState(true);
+
+  useEffect(() => {
+    const reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || !(paper > 1)) {
+      setVal(real);
+      setCollapsed(true);
+      return;
+    }
+    let raf = 0;
+    let start = 0;
+    setCollapsed(false);
+    setVal(1);
+    const UP = 900, HOLD = 550, DOWN = 800;
+    const easeOut = (x: number) => 1 - Math.pow(1 - x, 3);
+    const easeInOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+    const tick = (t: number) => {
+      if (!start) start = t;
+      const e = t - start;
+      if (e < UP) {
+        setVal(1 + (paper - 1) * easeOut(e / UP));
+        raf = requestAnimationFrame(tick);
+      } else if (e < UP + HOLD) {
+        setVal(paper);
+        raf = requestAnimationFrame(tick);
+      } else if (e < UP + HOLD + DOWN) {
+        setCollapsed(true);
+        setVal(paper + (real - paper) * easeInOut((e - UP - HOLD) / DOWN));
+        raf = requestAnimationFrame(tick);
+      } else {
+        setVal(real);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runId]);
+
+  const tone = collapsed ? (real >= 1 ? 'good' : 'bad') : 'good';
+  return (
+    <div className="reality-check">
+      <div className="rc-label">{collapsed ? 'What you could actually bank' : 'What the chart showed'}</div>
+      <div className={`rc-num tone-${tone}`}>{val.toFixed(2)}×</div>
+      <div className={`rc-reveal ${collapsed ? 'show' : ''}`}>
+        <span className="rc-chip tone-bad">▼ {Math.abs(delta).toFixed(2)}× survivorship gap</span>
+        {unsellable > 0 && (
+          <span className="rc-chip tone-bad">{unsellable} unsellable “winner{unsellable > 1 ? 's' : ''}”</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function RealityScore({ score, paper, real, delta }: { score: number; paper: number; real: number; delta: number }) {
+  const tone = score >= 66 ? 'good' : score >= 33 ? 'warn' : 'bad';
+  return (
+    <div className="card reality">
+      <div className="reality-score">
+        <div className={`score-num tone-${tone}`}>{score}<span>/100</span></div>
+        <div className="score-label">Reality Score</div>
+        <div className="score-sub">share of the paper peak you could actually bank</div>
+      </div>
+      <div className="reality-bars">
+        <div className="rb">
+          <span className="rb-k">On paper</span>
+          <span className="rb-v">{fmtX(paper)}</span>
+        </div>
+        <div className="reality-track">
+          <div className={`reality-fill tone-${tone}`} style={{ width: `${score}%` }} />
+        </div>
+        <div className="rb">
+          <span className="rb-k">Actually banked</span>
+          <span className="rb-v">{fmtX(real)}</span>
+        </div>
+        <div className="reality-delta">
+          Survivorship gap <b className="tone-bad">{delta >= 0 ? '−' : '+'}{Math.abs(delta).toFixed(2)}×</b>
+          <span className="dim"> — the difference the chart never shows you</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SurvivorCard({ s, onBacktest, busy }: { s: Survivor; onBacktest: () => void; busy: boolean }) {
+  const up = s.priceChange24hPct >= 0;
+  const passed = s.checks.filter((c) => c.pass).length;
+  return (
+    <div className="card survivor">
+      <div className="sv-top">
+        <div className="sv-id">
+          <span className="sv-sym">{s.symbol}</span>
+          <span className="sv-name">{s.name}</span>
+        </div>
+        <span className={`sv-chg ${up ? 'good' : 'bad'}`}>{up ? '+' : ''}{s.priceChange24hPct.toFixed(1)}%</span>
+      </div>
+      <div className="sv-stats">
+        <span>{s.ageDays != null ? `${s.ageDays.toFixed(1)}d` : '—'}</span>
+        <span>{s.uniqueTraders24h.toLocaleString()} traders</span>
+        <span>{compact(s.liquidityUsd)}</span>
+        {s.gtScore != null && <span>GT {s.gtScore.toFixed(0)}</span>}
+      </div>
+      <div className="sv-checks">
+        <div className="sv-checks-head">{passed}/{s.checks.length} checks passed</div>
+        <ul>
+          {s.checks.map((c) => (
+            <li key={c.label} className={c.pass ? 'ok' : 'bad'}>
+              <span className="mk">{c.pass ? '✓' : '✗'}</span>
+              <span className="lb">{c.label}</span>
+              <span className="dt">{c.detail}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <button className="btn primary sv-run" onClick={onBacktest} disabled={busy}>Backtest this →</button>
+    </div>
+  );
+}
+
+function ExecPanel({ exec }: { exec: ExecReport }) {
+  const dragPct = exec.totalVolumeUsd > 0 ? (exec.totalHiddenCostUsd / exec.totalVolumeUsd) * 100 : 0;
+  return (
+    <>
+      <div className="tiles">
+        <Tile label="Hidden slippage cost" value={fmtUsd(exec.totalHiddenCostUsd)} sub={`across ${exec.priced} swaps`} tone="bad" />
+        <Tile label="Avg slippage" value={`${exec.avgSlippageBps.toFixed(0)} bps`} sub="per fill vs market" />
+        <Tile label="Volume analyzed" value={compact(exec.totalVolumeUsd)} sub={`${exec.analyzed} recent swaps`} />
+        <Tile label="Hidden drag" value={`${dragPct.toFixed(2)}%`} sub="cost ÷ volume" tone="bad" />
+      </div>
+      <div className="card">
+        <div className="card-title">Worst fills</div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Side</th><th>Token</th><th>DEX</th><th className="num">Fill</th><th className="num">Market</th><th className="num">Slip</th><th className="num">Cost</th></tr>
+            </thead>
+            <tbody>
+              {exec.trades.slice(0, 12).map((t, i) => (
+                <tr key={i}>
+                  <td><span className="chip" style={{ color: t.kind === 'buy' ? 'var(--good)' : 'var(--stop)' }}>{t.kind}</span></td>
+                  <td>{t.tokenAddress.slice(0, 6)}</td>
+                  <td>{t.dex}</td>
+                  <td className="num">${t.fillPriceUsd.toPrecision(3)}</td>
+                  <td className="num">${t.marketPriceUsd.toPrecision(3)}</td>
+                  <td className="num" style={{ color: t.slippageBps > 0 ? 'var(--bad)' : 'var(--good)' }}>{t.slippageBps.toFixed(0)}bps</td>
+                  <td className="num" style={{ color: 'var(--bad)' }}>{fmtUsd(t.hiddenCostUsd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <p className="foot">{exec.dataSource} · wallet {exec.wallet.slice(0, 4)}…{exec.wallet.slice(-4)}.</p>
+    </>
+  );
+}
+
+function SweepHeatmap({ sweep, onPick }: { sweep: SweepResult; onPick: (c: SweepCell) => void }) {
+  const maxAbs = Math.max(1, ...sweep.cells.map((c) => Math.abs(c.totalPnlUsd)));
+  const cellFor = (tp: number, sl: number) => sweep.cells.find((c) => c.tpPct === tp && c.slPct === sl);
+  const color = (pnl: number) => {
+    const a = 0.12 + 0.6 * Math.min(1, Math.abs(pnl) / maxAbs);
+    return pnl >= 0 ? `rgba(69,192,138,${a})` : `rgba(240,107,120,${a})`;
+  };
+  return (
+    <div className="card">
+      <div className="heat">
+        <div className="heat-grid" style={{ gridTemplateColumns: `auto repeat(${sweep.slValues.length},1fr)` }}>
+          <div className="heat-corner">TP ╲ SL</div>
+          {sweep.slValues.map((sl) => <div key={sl} className="heat-h">{sl}%</div>)}
+          {sweep.tpValues.map((tp) => (
+            <Fragment key={tp}>
+              <div className="heat-r">{tp}%</div>
+              {sweep.slValues.map((sl) => {
+                const c = cellFor(tp, sl);
+                const best = sweep.best && c && c.tpPct === sweep.best.tpPct && c.slPct === sweep.best.slPct;
+                return (
+                  <button
+                    key={sl}
+                    className={`heat-cell ${best ? 'best' : ''}`}
+                    style={{ background: c ? color(c.totalPnlUsd) : 'transparent' }}
+                    onClick={() => c && onPick(c)}
+                    title={c ? `TP ${tp}% / SL ${sl}% — win ${(c.winRate * 100).toFixed(0)}%, median ${c.medianRealized.toFixed(2)}×, ${fmtUsd(c.totalPnlUsd)}` : ''}
+                  >
+                    <b>{c ? `${c.medianRealized.toFixed(2)}×` : '—'}</b>
+                    <span>{c ? fmtUsd(c.totalPnlUsd) : ''}</span>
+                  </button>
+                );
+              })}
+            </Fragment>
+          ))}
+        </div>
+      </div>
+      {sweep.best && (
+        <p className="dim" style={{ marginTop: 12 }}>
+          Best by PnL: <b>TP {sweep.best.tpPct}% / SL {sweep.best.slPct}%</b> → {fmtUsd(sweep.best.totalPnlUsd)},
+          median {sweep.best.medianRealized.toFixed(2)}×. Click a cell to apply it. {sweep.dataSource}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Tile({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: 'good' | 'bad' }) {
+  return (
+    <div className="tile">
+      <span className="tile-label">{label}</span>
+      <span className={`tile-value ${tone ? 'tone-' + tone : ''}`}>{value}</span>
+      <span className="tile-sub">{sub}</span>
     </div>
   );
 }
 
 const EXIT_COLOR: Record<string, string> = {
   take_profit: 'var(--good)',
-  stop_loss: 'var(--series-1)',
-  trailing_stop: 'var(--series-1)',
-  rug: 'var(--critical)',
-  unresolved: 'var(--text-secondary)',
+  stop_loss: 'var(--stop)',
+  trailing_stop: 'var(--stop)',
+  rug: 'var(--bad)',
+  unresolved: 'var(--text-faint)',
 };
 
 function Scatter({ trades }: { trades: TradeResult[] }) {
-  const W = 720;
-  const H = 440;
-  const pad = 48;
-  const maxV = Math.max(
-    2.2,
-    ...trades.map((t) => Math.max(t.paperPeakMultiple, t.realizedMultiple))
-  );
-  const lo = 0;
-  const x = (v: number) => pad + ((v - lo) / (maxV - lo)) * (W - pad * 2);
-  const y = (v: number) => H - pad - ((v - lo) / (maxV - lo)) * (H - pad * 2);
+  const W = 720, H = 420, pad = 48;
+  const maxV = Math.max(2.2, ...trades.map((t) => Math.max(t.paperPeakMultiple, t.realizedMultiple)));
+  const x = (v: number) => pad + (v / maxV) * (W - pad * 2);
+  const y = (v: number) => H - pad - (v / maxV) * (H - pad * 2);
   const ticks = [0, 1, 2, Math.ceil(maxV)].filter((v, i, a) => a.indexOf(v) === i && v <= maxV);
-
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="scatter" role="img" aria-label="Paper peak vs realized multiple per trade">
-      {/* grid + ticks */}
+    <svg viewBox={`0 0 ${W} ${H}`} className="scatter" role="img" aria-label="Paper vs realized per trade">
       {ticks.map((t) => (
-        <g key={`gx${t}`}>
+        <g key={t}>
           <line x1={x(t)} y1={pad} x2={x(t)} y2={H - pad} stroke="var(--grid)" />
-          <text x={x(t)} y={H - pad + 18} className="tick" textAnchor="middle">{t}×</text>
-        </g>
-      ))}
-      {ticks.map((t) => (
-        <g key={`gy${t}`}>
           <line x1={pad} y1={y(t)} x2={W - pad} y2={y(t)} stroke="var(--grid)" />
-          <text x={pad - 10} y={y(t) + 4} className="tick" textAnchor="end">{t}×</text>
+          <text x={x(t)} y={H - pad + 18} className="tk" textAnchor="middle">{t}×</text>
+          <text x={pad - 10} y={y(t) + 4} className="tk" textAnchor="end">{t}×</text>
         </g>
       ))}
-      {/* break-even honesty diagonal (y = x) */}
-      <line x1={x(lo)} y1={y(lo)} x2={x(maxV)} y2={y(maxV)} stroke="var(--baseline)" strokeDasharray="4 4" />
-      <text x={x(maxV) - 4} y={y(maxV) + 16} className="tick" textAnchor="end">realized = paper</text>
-      {/* break-even 1x line */}
-      <line x1={pad} y1={y(1)} x2={W - pad} y2={y(1)} stroke="var(--baseline)" />
-      {/* axis labels */}
-      <text x={W / 2} y={H - 8} className="axis" textAnchor="middle">paper peak multiple →</text>
-      <text x={14} y={H / 2} className="axis" textAnchor="middle" transform={`rotate(-90 14 ${H / 2})`}>realized multiple →</text>
-      {/* points */}
+      <line x1={x(0)} y1={y(0)} x2={x(maxV)} y2={y(maxV)} stroke="var(--border-strong)" strokeDasharray="4 4" />
+      <line x1={pad} y1={y(1)} x2={W - pad} y2={y(1)} stroke="var(--border-strong)" />
+      <text x={W / 2} y={H - 8} className="ax" textAnchor="middle">paper peak →</text>
+      <text x={14} y={H / 2} className="ax" textAnchor="middle" transform={`rotate(-90 14 ${H / 2})`}>realized →</text>
       {trades.map((t) => (
-        <circle
-          key={t.id}
-          cx={x(t.paperPeakMultiple)}
-          cy={y(Math.max(0, t.realizedMultiple))}
-          r={5}
-          fill={EXIT_COLOR[t.exitReason] ?? 'var(--series-1)'}
-          fillOpacity={0.85}
-          stroke="var(--surface-1)"
-          strokeWidth={1}
-        >
-          <title>
-            {(t.symbol || t.tokenAddress.slice(0, 6))} — paper {fmtX(t.paperPeakMultiple)}, realized{' '}
-            {fmtX(t.realizedMultiple)} ({t.exitReason}{t.sellable ? '' : ', unsellable'})
-          </title>
+        <circle key={t.id} cx={x(t.paperPeakMultiple)} cy={y(Math.max(0, t.realizedMultiple))} r={5}
+          fill={EXIT_COLOR[t.exitReason] ?? 'var(--accent)'} fillOpacity={0.9} stroke="var(--bg-elev)" strokeWidth={1.5}>
+          <title>{(t.symbol || t.tokenAddress.slice(0, 6))} — paper {fmtX(t.paperPeakMultiple)}, realized {fmtX(t.realizedMultiple)} ({t.exitReason}{t.sellable ? '' : ', unsellable'})</title>
         </circle>
       ))}
     </svg>
@@ -247,54 +923,31 @@ function Scatter({ trades }: { trades: TradeResult[] }) {
 
 function Legend() {
   const items = [
-    { c: 'var(--good)', l: 'Take-profit (2×)' },
-    { c: 'var(--series-1)', l: 'Stop / trailing' },
-    { c: 'var(--critical)', l: 'Rug / unsellable' },
+    { c: 'var(--good)', l: 'Take-profit' },
+    { c: 'var(--stop)', l: 'Stop / trailing' },
+    { c: 'var(--bad)', l: 'Rug / unsellable' },
   ];
-  return (
-    <div className="legend">
-      {items.map((i) => (
-        <span key={i.l}>
-          <i style={{ background: i.c }} /> {i.l}
-        </span>
-      ))}
-    </div>
-  );
+  return <div className="legend">{items.map((i) => <span key={i.l}><i style={{ background: i.c }} /> {i.l}</span>)}</div>;
 }
 
-function TradeTable({ trades }: { trades: TradeResult[] }) {
+function TradeTable({ trades, onSelect }: { trades: TradeResult[]; onSelect?: (t: TradeResult) => void }) {
   const rows = [...trades].sort((a, b) => b.paperPeakMultiple - a.paperPeakMultiple);
   return (
     <div className="table-wrap">
       <table>
         <thead>
-          <tr>
-            <th>Token</th>
-            <th className="num">Paper peak</th>
-            <th className="num">Realized</th>
-            <th>Exit</th>
-            <th className="num">Fee</th>
-            <th className="num">Slippage</th>
-            <th className="num">PnL</th>
-          </tr>
+          <tr><th>Token</th><th className="num">Paper</th><th className="num">Realized</th><th>Exit</th><th className="num">Fee</th><th className="num">Slip</th><th className="num">PnL</th></tr>
         </thead>
         <tbody>
           {rows.map((t) => (
-            <tr key={t.id}>
+            <tr key={t.id} className={onSelect && t.candles ? 'clickable' : ''} onClick={() => onSelect && t.candles && onSelect(t)}>
               <td>{t.symbol || t.tokenAddress.slice(0, 6)}</td>
               <td className="num">{t.candles ? fmtX(t.paperPeakMultiple) : '—'}</td>
               <td className="num">{t.candles ? fmtX(t.realizedMultiple) : '—'}</td>
-              <td>
-                <span className="tag" style={{ color: EXIT_COLOR[t.exitReason] }}>
-                  {t.exitReason.replace('_', ' ')}
-                  {!t.sellable && t.candles ? ' ⚠' : ''}
-                </span>
-              </td>
+              <td><span className="chip" style={{ color: EXIT_COLOR[t.exitReason] }}>{t.exitReason.replace('_', ' ')}{!t.sellable && t.candles ? ' ⚠' : ''}</span></td>
               <td className="num">{t.candles ? fmtUsd(t.feeUsd) : '—'}</td>
               <td className="num">{t.candles ? fmtUsd(t.slippageUsd) : '—'}</td>
-              <td className={`num ${t.pnlUsd >= 0 ? 'pos' : 'neg'}`}>
-                {t.candles ? fmtUsd(t.pnlUsd) : '—'}
-              </td>
+              <td className={`num ${t.pnlUsd >= 0 ? 'good' : 'bad'}`}>{t.candles ? fmtUsd(t.pnlUsd) : '—'}</td>
             </tr>
           ))}
         </tbody>
@@ -304,41 +957,190 @@ function TradeTable({ trades }: { trades: TradeResult[] }) {
 }
 
 const CSS = `
-.viz-root{color-scheme:dark;--surface-1:#191919;--plane:#0b0b0b;--text-primary:#efefef;--text-secondary:#9c9c9c;
---series-1:#338ced;--good:#53c556;--critical:#eb6263;--warning:#fbb315;--grid:#303030;--baseline:#474747;
---border:rgba(255,255,255,0.10);background:var(--plane);color:var(--text-primary);min-height:100vh;
-font-family:system-ui,-apple-system,"Segoe UI",sans-serif;}
-.wrap{max-width:1040px;margin:0 auto;padding:32px 20px 64px;}
-.head{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;margin-bottom:28px;}
-.head h1{font-size:26px;font-weight:650;margin:0 0 6px;}
-.sub{color:var(--text-secondary);font-size:14px;line-height:1.5;margin:0;max-width:640px;}
-.attr{color:var(--text-secondary);font-size:12px;white-space:nowrap;border:1px solid var(--border);padding:5px 10px;border-radius:999px;}
-.controls{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;background:var(--surface-1);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:24px;}
-.ctrl{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--text-secondary);}
-.ctrl input{width:92px;background:var(--plane);border:1px solid var(--border);color:var(--text-primary);border-radius:8px;padding:7px 9px;font-size:14px;font-variant-numeric:tabular-nums;}
-.run{margin-left:auto;background:var(--series-1);color:#fff;border:0;border-radius:9px;padding:11px 20px;font-size:14px;font-weight:600;cursor:pointer;}
-.run:disabled{opacity:.55;cursor:default;}
-.err{color:var(--critical);}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:24px;}
-.kpi{background:var(--surface-1);border:1px solid var(--border);border-radius:14px;padding:16px 16px 14px;display:flex;flex-direction:column;gap:6px;}
-.kpi-label{font-size:12px;color:var(--text-secondary);}
-.kpi-value{font-size:27px;font-weight:650;letter-spacing:-.01em;}
-.kpi-hint{font-size:11px;color:var(--text-secondary);}
-.tone-good{color:var(--good);}.tone-critical{color:var(--critical);}.tone-neutral{color:var(--text-primary);}
-.panel{background:var(--surface-1);border:1px solid var(--border);border-radius:16px;padding:20px;margin-bottom:24px;}
-.panel-head{margin-bottom:14px;}
-.panel-head h2{font-size:17px;font-weight:600;margin:0 0 6px;}
-.scatter{width:100%;height:auto;display:block;}
-.tick{fill:var(--text-secondary);font-size:11px;font-variant-numeric:tabular-nums;}
-.axis{fill:var(--text-secondary);font-size:12px;}
-.legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--text-secondary);}
-.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:middle;margin-right:4px;}
-.table-wrap{overflow-x:auto;}
-table{width:100%;border-collapse:collapse;font-size:13px;}
-th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap;}
-th{color:var(--text-secondary);font-weight:500;font-size:12px;}
+*{box-sizing:border-box}
+.root{color-scheme:dark;
+--bg:#0a0b0a;--bg-elev:#121412;--bg-elev2:#181a18;--border:rgba(255,255,255,.08);--border-strong:rgba(255,255,255,.16);
+--text:#e8ebe6;--text-dim:#9aa09a;--text-faint:#636963;
+--accent:#8bf24d;--accent-2:#6fd33f;--accent-soft:rgba(139,242,77,.12);--accent-ink:#0a0f06;
+--good:#58c964;--bad:#eb6263;--warn:#f0b429;--stop:#5f9be6;--grid:rgba(255,255,255,.05);
+--mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+--r:12px;--r-lg:16px;--maxw:1120px;
+background:var(--bg);color:var(--text);min-height:100vh;position:relative;overflow-x:hidden;
+font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;
+-webkit-font-smoothing:antialiased;letter-spacing:-0.01em;}
+.bg-orbs{position:fixed;inset:0;pointer-events:none;z-index:0;
+background:radial-gradient(760px 340px at 22% -12%,rgba(139,242,77,.07),transparent 62%);}
+.wrap{position:relative;z-index:1;max-width:var(--maxw);margin:0 auto;padding:28px 24px 80px;}
+
+.head{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:40px;}
+.brand{display:flex;align-items:center;gap:12px;}
+.logo{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:23px;color:var(--accent-ink);font-weight:800;
+background:var(--accent);box-shadow:0 4px 18px rgba(139,242,77,.3);}
+.brand-name{font-weight:650;font-size:18px;}
+.brand-tag{font-size:14px;color:var(--text-dim);}
+.head-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.wallet{display:inline-flex;align-items:center;gap:7px;background:var(--bg-elev);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:8px 15px;font-size:13.5px;font-weight:550;cursor:pointer;transition:.15s;font-family:var(--mono);}
+.wallet:hover{border-color:var(--accent);}
+.wallet.on{border-color:var(--accent);color:var(--accent);}
+.wallet i{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);}
+.wallet:disabled{opacity:.6;cursor:default;}
+.seg{display:flex;background:var(--bg-elev);border:1px solid var(--border);border-radius:999px;padding:3px;}
+.seg button{border:0;background:transparent;color:var(--text-dim);font-size:14.5px;font-weight:550;padding:8px 20px;border-radius:999px;cursor:pointer;transition:.15s;}
+.seg button.on{background:var(--accent-soft);color:var(--text);}
+
+.hero{margin-bottom:44px;max-width:760px;}
+.hero h1{font-size:48px;line-height:1.1;font-weight:680;margin:0 0 18px;letter-spacing:-0.025em;}
+.hero h1 em{font-style:normal;background:linear-gradient(120deg,var(--accent),var(--accent-2));-webkit-background-clip:text;background-clip:text;color:transparent;}
+.hero p{font-size:18px;line-height:1.6;color:var(--text-dim);margin:0 0 18px;}
+.live-badge{display:inline-flex;align-items:center;gap:7px;font-size:13.5px;color:var(--text-dim);background:var(--bg-elev);border:1px solid var(--border);padding:7px 13px;border-radius:999px;}
+.live-badge i{width:7px;height:7px;border-radius:50%;background:var(--good);box-shadow:0 0 0 3px rgba(69,192,138,.2);animation:pulse 2s infinite;}
+@keyframes pulse{50%{opacity:.5}}
+
+.block{margin-bottom:40px;}
+.block-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:18px;flex-wrap:wrap;}
+.block-head h2{font-size:25px;font-weight:620;margin:0 0 5px;letter-spacing:-0.02em;}
+.dim{color:var(--text-dim);font-size:15.5px;line-height:1.55;margin:0;}
+.scan-line{margin-bottom:16px;}.scan-line b{color:var(--text);}
+
+.pills{display:flex;gap:6px;background:var(--bg-elev);border:1px solid var(--border);border-radius:999px;padding:4px;}
+.pill{border:0;background:transparent;color:var(--text-dim);font-size:14.5px;font-weight:550;padding:8px 17px;border-radius:999px;cursor:pointer;transition:.15s;}
+.pill.on{background:var(--accent);color:var(--accent-ink);font-weight:650;}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px;}
+.card{background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--r-lg);padding:20px;transition:border-color .2s,transform .2s;}
+.survivor{display:flex;flex-direction:column;gap:14px;}
+.survivor:hover{border-color:var(--border-strong);transform:translateY(-2px);}
+.sv-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;}
+.sv-sym{font-weight:680;font-size:20px;margin-right:8px;}
+.sv-name{color:var(--text-faint);font-size:13px;}
+.sv-chg{font-weight:650;font-size:16.5px;font-variant-numeric:tabular-nums;}
+.sv-stats{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13.5px;color:var(--text-dim);font-variant-numeric:tabular-nums;}
+.sv-checks-head{font-size:12.5px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px;}
+.sv-checks ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;}
+.sv-checks li{display:flex;align-items:baseline;gap:8px;font-size:13.5px;}
+.sv-checks .mk{font-weight:700;}
+.sv-checks li.ok .mk{color:var(--good);}
+.sv-checks li.bad .mk{color:var(--bad);}
+.sv-checks .lb{color:var(--text);}
+.sv-checks .dt{color:var(--text-faint);margin-left:auto;font-variant-numeric:tabular-nums;}
+.sv-run{margin-top:4px;}
+
+.good{color:var(--good);}.bad{color:var(--bad);}
+.tone-good{color:var(--good);}.tone-bad{color:var(--bad);}.tone-warn{color:var(--warn);}
+
+.btn{border:0;border-radius:11px;font-size:15px;font-weight:600;padding:12px 19px;cursor:pointer;transition:.15s;}
+.btn.primary{background:var(--accent);color:var(--accent-ink);box-shadow:0 2px 12px rgba(139,242,77,.22);font-weight:650;}
+.btn.primary:hover{filter:brightness(1.08);}
+.btn.ghost{background:var(--bg-elev2);color:var(--text);border:1px solid var(--border);}
+.btn.ghost:hover{border-color:var(--border-strong);}
+.btn:disabled{opacity:.5;cursor:default;box-shadow:none;}
+.btn.sm{padding:8px 13px;font-size:13px;}
+.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+
+.rules{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--r-lg);padding:18px;}
+.field{display:flex;flex-direction:column;gap:7px;}
+.field-label{font-size:13.5px;color:var(--text-dim);}
+.field-input{display:flex;align-items:center;gap:6px;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:2px 10px 2px 2px;}
+.field-input input{flex:1;width:100%;background:transparent;border:0;color:var(--text);padding:10px 10px;font-size:16px;font-variant-numeric:tabular-nums;outline:none;}
+.field-input i{color:var(--text-faint);font-style:normal;font-size:13px;}
+.run-row{display:flex;gap:12px;margin-top:14px;flex-wrap:wrap;align-items:center;}
+.paste{display:flex;gap:8px;flex:1;min-width:280px;}
+.paste input{flex:1;background:var(--bg-elev);border:1px solid var(--border);border-radius:11px;color:var(--text);padding:12px 15px;font-size:15px;outline:none;}
+.paste input:focus{border-color:var(--accent);}
+
+.error{color:var(--bad);font-size:15px;}
+.empty{background:var(--bg-elev);border:1px dashed var(--border-strong);border-radius:var(--r-lg);padding:22px;color:var(--text-dim);font-size:15px;line-height:1.6;}
+.skeleton-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px;}
+.skeleton{height:230px;border-radius:var(--r-lg);background:linear-gradient(90deg,var(--bg-elev),var(--bg-elev2),var(--bg-elev));background-size:200% 100%;animation:sh 1.3s infinite;}
+@keyframes sh{0%{background-position:200% 0}100%{background-position:-200% 0}}
+
+.report{scroll-margin-top:20px;}
+.reality-check{text-align:center;padding:32px 16px 28px;margin-bottom:16px;border:1px solid var(--border);border-radius:var(--r-lg);
+background:radial-gradient(420px 180px at 50% 0%,rgba(139,242,77,.08),transparent 70%),linear-gradient(180deg,var(--bg-elev),var(--bg-elev2));}
+.rc-label{font-size:12.5px;color:var(--text-dim);text-transform:uppercase;letter-spacing:.09em;}
+.rc-num{font-family:var(--mono);font-size:68px;font-weight:720;line-height:1.05;letter-spacing:-0.02em;margin:8px 0 14px;transition:color .5s;}
+.rc-reveal{opacity:0;transform:translateY(8px);transition:opacity .55s ease,transform .55s ease;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;}
+.rc-reveal.show{opacity:1;transform:none;}
+.rc-chip{font-size:13px;border:1px solid currentColor;border-radius:999px;padding:4px 12px;font-weight:550;}
+.reality{display:flex;gap:28px;align-items:center;flex-wrap:wrap;background:
+ linear-gradient(180deg,var(--bg-elev),var(--bg-elev2));margin-bottom:16px;}
+.reality-score{text-align:center;min-width:160px;}
+.score-num{font-size:68px;font-weight:720;letter-spacing:-0.03em;line-height:1;}
+.score-num span{font-size:22px;color:var(--text-faint);font-weight:500;}
+.score-label{font-size:16px;font-weight:600;margin-top:6px;}
+.score-sub{font-size:13px;color:var(--text-dim);max-width:180px;margin:4px auto 0;line-height:1.4;}
+.reality-bars{flex:1;min-width:260px;}
+.rb{display:flex;justify-content:space-between;font-size:14.5px;color:var(--text-dim);margin:3px 0;}
+.rb-v{font-variant-numeric:tabular-nums;color:var(--text);font-weight:600;}
+.reality-track{height:12px;border-radius:999px;background:var(--bg);overflow:hidden;border:1px solid var(--border);margin:8px 0;}
+.reality-fill{height:100%;border-radius:999px;transition:width .6s cubic-bezier(.2,.8,.2,1);}
+.reality-fill.tone-good{background:linear-gradient(90deg,var(--good),#5fd3a0);}
+.reality-fill.tone-warn{background:linear-gradient(90deg,var(--warn),#f0c069);}
+.reality-fill.tone-bad{background:linear-gradient(90deg,var(--bad),#f58b94);}
+.reality-delta{margin-top:15px;font-size:15.5px;}
+
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:16px;}
+.tile{background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--r);padding:17px;display:flex;flex-direction:column;gap:6px;}
+.tile-label{font-size:13px;color:var(--text-dim);}
+.tile-value{font-size:29px;font-weight:650;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;}
+.tile-sub{font-size:12.5px;color:var(--text-faint);}
+
+.heat{overflow-x:auto;}
+.heat-grid{display:grid;gap:7px;min-width:440px;}
+.heat-corner,.heat-h,.heat-r{font-size:12.5px;color:var(--text-dim);display:flex;align-items:center;justify-content:center;}
+.heat-r{justify-content:flex-end;padding-right:8px;font-variant-numeric:tabular-nums;}
+.heat-h{font-variant-numeric:tabular-nums;}
+.heat-cell{border:1px solid var(--border);border-radius:11px;padding:12px 6px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;color:var(--text);transition:transform .12s,border-color .12s;}
+.heat-cell:hover{border-color:var(--border-strong);transform:translateY(-1px);}
+.heat-cell b{font-size:16px;font-weight:650;font-variant-numeric:tabular-nums;}
+.heat-cell span{font-size:11.5px;color:var(--text-dim);font-variant-numeric:tabular-nums;}
+.heat-cell.best{outline:2px solid var(--accent);outline-offset:-1px;}
+.card-title{font-size:17px;font-weight:600;margin-bottom:4px;}
+.dist{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;}
+.dist-item{flex:1;min-width:84px;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px 10px;display:flex;flex-direction:column;gap:4px;align-items:center;}
+.dist-k{font-size:11.5px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.05em;}
+.dist-v{font-family:var(--mono);font-size:19px;font-weight:650;}
+.entry-filters{margin-top:12px;border:1px solid var(--border);border-radius:var(--r);padding:0 14px;background:var(--bg-elev);}
+.entry-filters summary{cursor:pointer;padding:12px 0;font-size:13.5px;color:var(--text-dim);}
+.entry-filters .rules{margin:0 0 14px;background:transparent;border:0;padding:0;}
+.funnel{display:flex;flex-direction:column;margin-top:10px;}
+.funnel-row{display:flex;justify-content:space-between;align-items:center;font-size:13.5px;border-bottom:1px solid var(--border);padding:8px 0;}
+.funnel-row b{font-family:var(--mono);}
+.chart-card{margin-bottom:16px;}
+.scatter{width:100%;height:auto;display:block;margin-top:8px;}
+.tk{fill:var(--text-faint);font-size:12px;font-variant-numeric:tabular-nums;}
+.ax{fill:var(--text-dim);font-size:13px;}
+.legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;font-size:13.5px;color:var(--text-dim);}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;vertical-align:middle;margin-right:5px;}
+
+.table-wrap{overflow-x:auto;margin-top:10px;}
+table{width:100%;border-collapse:collapse;font-size:14px;}
+th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--border);white-space:nowrap;}
+th{color:var(--text-faint);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.04em;}
 .num{text-align:right;font-variant-numeric:tabular-nums;}
-.pos{color:var(--good);}.neg{color:var(--critical);}
-.tag{font-size:12px;}
-.foot{color:var(--text-secondary);font-size:12px;line-height:1.6;}
+.chip{font-size:12.5px;border:1px solid currentColor;border-radius:999px;padding:2px 9px;}
+tr.clickable{cursor:pointer;}
+tr.clickable:hover td{background:var(--bg-elev2);}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.62);backdrop-filter:blur(3px);z-index:50;display:grid;place-items:center;padding:20px;}
+.modal{background:var(--bg-elev);border:1px solid var(--border-strong);border-radius:var(--r-lg);max-width:720px;width:100%;padding:22px;position:relative;}
+.modal-close{position:absolute;top:14px;right:14px;background:var(--bg-elev2);border:1px solid var(--border);color:var(--text-dim);border-radius:8px;width:30px;height:30px;cursor:pointer;}
+.tile-value,.score-num,.sv-chg,.sv-sym,.heat-cell b,.rb-v,.num,.sv-stats,.score-num span{font-family:var(--mono);}
+.block-head h2{display:flex;align-items:center;gap:9px;}
+.block-head h2::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--accent);box-shadow:0 0 10px rgba(139,242,77,.55);flex:0 0 auto;}
+.foot{color:var(--text-faint);font-size:12.5px;line-height:1.6;margin-top:14px;}
+.page-foot{margin-top:48px;padding-top:20px;border-top:1px solid var(--border);color:var(--text-faint);font-size:13.5px;}
+.page-foot a{color:var(--text-dim);}
+
+/* Pro mode: calmer, denser, numbers-first */
+.root.pro .bg-orbs{opacity:.3;}
+.root.pro .hero{display:none;}
+.root.pro .card,.root.pro .tile,.root.pro .rules{border-radius:10px;}
+.root.pro .score-num{font-size:50px;}
+.root.pro .reality{background:var(--bg-elev);}
+
+@media(max-width:640px){
+  .hero h1{font-size:34px;}
+  .wrap{padding:20px 16px 60px;}
+  .reality{gap:18px;}
+}
 `;
