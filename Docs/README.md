@@ -106,7 +106,7 @@ Docs are filed in `implemented/`, `ongoing/`, and `planned/` folders by build st
 | 10 | [Discovery leaderboard](implemented/10-discovery-leaderboard.md) | Live screener + `/api/discovery` + UI board with check log, realtime. |
 | 11 | [Sessions & activity tracking](implemented/11-sessions-activity-tracking.md) | **Consent-first session capture: full IP + precise geo (browser prompt), activity events — encrypted at rest (AES-GCM), file-backed, internal view `ADMIN_TOKEN`-gated.** |
 | 12 | [UX & delight](implemented/12-ux-and-delight.md) | Play/Pro, Reality Score, Reality Check reveal, single-trade replay, **shareable OG result card**. |
-| 07 | [Persistence & data model](implemented/07-persistence-data-model.md) | **File-backed store** (`.data/`) for sessions/events + **saved-run snapshots `/r/<id>`**. *Optional swap: durable Neon/KV for multi-instance.* |
+| 07 | [Persistence & data model](implemented/07-persistence-data-model.md) | **Durable Neon Postgres** (serverless driver) for sessions, events, and saved-run snapshots `/r/<id>` — schema auto-created, sensitive fields encrypted at rest; existing `.data/` migrated in. |
 
 ### 🚧 Ongoing — only external tasks remain
 | # | Module | Built so far / next |

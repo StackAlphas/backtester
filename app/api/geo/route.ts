@@ -12,7 +12,7 @@ export async function POST(req: Request) {
   if (typeof lat !== 'number' || typeof lng !== 'number') {
     return NextResponse.json({ error: 'lat/lng required' }, { status: 400 });
   }
-  upsertSession(sid, {
+  await upsertSession(sid, {
     geo: { latEnc: encryptField(String(lat)), lngEnc: encryptField(String(lng)), accuracyM: typeof accuracy === 'number' ? accuracy : null, capturedAt: Date.now() },
     geoPermission: 'granted',
   });

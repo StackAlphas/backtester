@@ -12,7 +12,7 @@ export async function POST(req: Request) {
   if (!type) return NextResponse.json({ error: 'type required' }, { status: 400 });
 
   const ip = ((await headers()).get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown';
-  appendEvent({ ts: Date.now(), sessionId: sid, type: String(type).slice(0, 40), payload: payload ?? null, ipEnc: encryptField(ip) });
-  upsertSession(sid, {}); // bump lastSeenAt
+  await appendEvent({ ts: Date.now(), sessionId: sid, type: String(type).slice(0, 40), payload: payload ?? null, ipEnc: encryptField(ip) });
+  await upsertSession(sid, {}); // bump lastSeenAt
   return NextResponse.json({ ok: true });
 }

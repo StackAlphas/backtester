@@ -90,9 +90,10 @@ COINGECKO_API_KEY=CG-...           # your key — never commit this
 COINGECKO_BASE_URL=https://pro-api.coingecko.com/api/v3
 ```
 
-The leaderboard and a demo backtest run on landing with just a Coingecko key — no database. A
-committed snapshot (`data/recorded-calls.json`) provides a zero-config bias-free demo universe; all
-other paths are live.
+The leaderboard and a demo backtest run on landing with just a Coingecko key. A committed snapshot
+(`data/recorded-calls.json`) provides a zero-config bias-free demo universe; all other paths are
+live. Sessions, activity events, and saved-run snapshots persist to **Neon Postgres** via
+`DATABASE_URL` (the Neon serverless driver); set it to enable those features.
 
 ## Deploy (Vercel)
 
@@ -101,7 +102,9 @@ other paths are live.
 3. Set environment variables in the Vercel project:
    - `COINGECKO_API_KEY` = your key (server-only; never exposed to the client)
    - `COINGECKO_BASE_URL` = `https://pro-api.coingecko.com/api/v3`
-4. Deploy. No database required — the engine uses an in-process cache per instance.
+   - `DATABASE_URL` = your Neon Postgres URL (persists sessions, activity events, saved runs)
+   - optional: `SESSION_ENC_KEY` (64 hex) to encrypt IP/geo at rest, `ADMIN_TOKEN` for the internal view
+4. Deploy. Backtesting/discovery need only the Coingecko key; sessions + saved-run snapshots use Neon.
 
 > Note: the backtest/discovery routes declare a longer `maxDuration` for large runs. On Vercel's
 > smaller tiers a very large cold run can hit the function time limit; the demo-universe run is

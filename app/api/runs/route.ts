@@ -7,6 +7,6 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   if (!body?.report) return NextResponse.json({ error: 'report required' }, { status: 400 });
   const id = crypto.randomUUID().replace(/-/g, '').slice(0, 10);
-  saveRun(id, { report: body.report, label: String(body.label ?? 'Backtest').slice(0, 80), savedAt: Date.now() });
+  await saveRun(id, { report: body.report, label: String(body.label ?? 'Backtest').slice(0, 80), savedAt: Date.now() });
   return NextResponse.json({ id });
 }

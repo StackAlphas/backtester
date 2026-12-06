@@ -11,8 +11,8 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }
 
-  const sessions = Object.values(readSessions());
-  const events = readEvents();
+  const sessions = Object.values(await readSessions());
+  const events = await readEvents();
   const eventCounts: Record<string, number> = {};
   for (const e of events) eventCounts[e.type] = (eventCounts[e.type] ?? 0) + 1;
 

@@ -19,7 +19,7 @@ export async function POST() {
   if (!vid) vid = crypto.randomUUID();
 
   const ip = (h.get('x-forwarded-for') ?? '').split(',')[0].trim() || h.get('x-real-ip') || 'unknown';
-  upsertSession(sid, {
+  await upsertSession(sid, {
     visitorId: vid,
     ipEnc: encryptField(ip),
     country: h.get('x-vercel-ip-country'),
