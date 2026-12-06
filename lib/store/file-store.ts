@@ -1,11 +1,5 @@
 import { neon } from '@neondatabase/serverless';
 
-/**
- * Neon Postgres store for sessions, activity events, and saved-run snapshots. Uses the Neon
- * serverless (HTTP) driver — ideal for Next.js route handlers (stateless, no pool to manage).
- * Schema is created on first use. Sensitive fields (IP, precise geo) arrive already encrypted.
- */
-
 let _sql: ReturnType<typeof neon> | null = null;
 function db() {
   if (!_sql) {
@@ -34,7 +28,6 @@ function ensureSchema(): Promise<void> {
   return schemaReady;
 }
 
-// ---- Sessions ----
 export interface SessionRecord {
   id: string;
   visitorId?: string;
@@ -101,7 +94,6 @@ export async function readSessions(): Promise<Record<string, SessionRecord>> {
   return out;
 }
 
-// ---- Events ----
 export interface EventRecord {
   ts: number;
   sessionId: string;
@@ -122,7 +114,6 @@ export async function readEvents(limit = 1000): Promise<EventRecord[]> {
   return rows.reverse().map((r) => ({ ts: Number(r.ts), sessionId: r.session_id, type: r.type, payload: r.payload, ipEnc: r.ip_enc ?? undefined }));
 }
 
-// ---- Saved runs (/r/<id>) ----
 export async function saveRun(id: string, data: unknown): Promise<void> {
   await ensureSchema();
   await db()`INSERT INTO saved_runs (id,data,saved_at) VALUES (${id},${JSON.stringify(data)},${Date.now()})

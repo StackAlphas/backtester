@@ -1,13 +1,6 @@
 import type { CallInput } from './simulate';
 import type { RuleSet } from './types';
 
-/**
- * Entry-rule selection + survivorship funnel. Applies the ruleset's entry filters to the universe
- * and records how many candidates each filter removed. A metric that is unknown (undefined or ≤0 —
- * common for fresh launches where holder/age data is missing) is NOT excluded; it's kept and
- * labelled by omission, so we never silently drop a call for lacking data.
- */
-
 export interface FunnelStage {
   filter: string;
   dropped: number;

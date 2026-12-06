@@ -3,8 +3,6 @@ import { TokenListSource, type TokenListItem, type EntryBasis } from './sources/
 import type { UniverseSource } from './sources/types';
 import type { RuleSet } from './types';
 
-/** Shared request parsing for the backtest + sweep routes. */
-
 const NUMERIC_KEYS: (keyof RuleSet)[] = [
   'minAgeMinutes', 'maxAgeHours', 'minLiquidityUsd', 'minVolume24hUsd', 'minHolders',
   'maxTop10Pct', 'tpPct', 'slPct', 'trailPct', 'maxHoldDays', 'tradeUsd', 'swapFeeBps',
@@ -28,7 +26,6 @@ export interface UniverseSpec {
   basis?: EntryBasis;
 }
 
-/** Build the universe source from a request spec (defaults to the built-in snapshot demo). */
 export function buildSource(spec: UniverseSpec | undefined): UniverseSource {
   if (spec?.kind === 'token-list' && Array.isArray(spec.items) && spec.items.length > 0) {
     const items = spec.items

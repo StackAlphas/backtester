@@ -3,7 +3,6 @@ import { coingecko } from '@/lib/coingecko/onchain';
 
 export const maxDuration = 60;
 
-// Hourly OHLCV over a trade's hold window, for the single-trade drill-down chart.
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
   const pool = sp.get('pool');

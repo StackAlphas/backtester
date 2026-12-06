@@ -30,7 +30,6 @@ export function buildReport(
   const realized = resolved.map((t) => t.realizedMultiple);
   const wins = resolved.filter((t) => t.realizedMultiple > 1);
 
-  // Max drawdown over the chronological cumulative-PnL curve.
   const chrono = [...resolved].sort((a, b) => a.entryTs - b.entryTs);
   let cum = 0;
   let peak = 0;

@@ -3,7 +3,6 @@ import { walletExecution } from '@/lib/wallet/execution';
 
 export const maxDuration = 120;
 
-// Wallet execution-quality report over public onchain swaps. Address required (client-held).
 export async function GET(req: Request) {
   const address = new URL(req.url).searchParams.get('address');
   if (!address) {

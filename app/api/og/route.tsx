@@ -2,9 +2,6 @@ import { ImageResponse } from 'next/og';
 
 export const maxDuration = 30;
 
-// Shareable result card (1200×630): the "receipt" for a backtest, rendered as an image.
-// Params: score, paper, real, win, delta, label. ASCII-only glyphs (Satori's default font has no
-// network to fetch extended glyphs), and every div declares display:flex (Satori requirement).
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
   const score = Math.round(Number(sp.get('score')) || 0);

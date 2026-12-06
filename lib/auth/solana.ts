@@ -1,10 +1,3 @@
-
-/**
- * Dependency-free Sign-in with Solana. The wallet signs a short message; we verify the Ed25519
- * signature with Node's built-in WebCrypto (no @solana/web3.js, no tweetnacl) and bind a session
- * cookie to the pubkey. The message carries a timestamp to bound replay without a server store.
- */
-
 const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
 export function base58Decode(s: string): Uint8Array {

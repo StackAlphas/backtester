@@ -1,13 +1,5 @@
 import { coingecko } from '../coingecko/onchain';
 
-/**
- * Execution-quality report: for a wallet's real swaps, compare each fill to the pool's market
- * price just before the trade and total the hidden cost of slippage. Reuses the same honesty lens
- * as the backtester — the price you got vs the price that was there. The market reference is the
- * close of the pool's hour candle immediately before the fill (pre-trade, so the fill itself
- * doesn't bias it). Bounded to the most recent trades to keep it cheap; OHLCV is cached.
- */
-
 export interface ExecTrade {
   ts: number;
   kind: 'buy' | 'sell';
@@ -15,15 +7,15 @@ export interface ExecTrade {
   dex: string;
   fillPriceUsd: number;
   marketPriceUsd: number;
-  slippageBps: number; // adverse (+) means worse than market
-  hiddenCostUsd: number; // adverse slippage × volume (cost only)
+  slippageBps: number;
+  hiddenCostUsd: number;
   volumeUsd: number;
 }
 
 export interface ExecReport {
   wallet: string;
-  analyzed: number; // trades considered
-  priced: number; // trades with a market reference
+  analyzed: number;
+  priced: number;
   totalVolumeUsd: number;
   totalHiddenCostUsd: number;
   avgSlippageBps: number;
@@ -38,8 +30,6 @@ export async function walletExecution(wallet: string, max = 30): Promise<ExecRep
 
   const trades: ExecTrade[] = [];
   for (const t of slice) {
-    // Market reference = typical price of the candle covering the fill moment (minute, else hour).
-    // This measures execution slippage, not the momentum a stale prior-close would show.
     let marketPriceUsd = 0;
     const typical = (c: { high: number; low: number; close: number }) => (c.high + c.low + c.close) / 3;
     try {
@@ -52,14 +42,13 @@ export async function walletExecution(wallet: string, max = 30): Promise<ExecRep
         if (hc) marketPriceUsd = typical(hc);
       }
     } catch {
-      /* skip unpriceable */
     }
     if (!(marketPriceUsd > 0)) continue;
 
     const slipFrac =
       t.kind === 'buy'
-        ? (t.fillPriceUsd - marketPriceUsd) / marketPriceUsd // paid above market = bad
-        : (marketPriceUsd - t.fillPriceUsd) / marketPriceUsd; // sold below market = bad
+        ? (t.fillPriceUsd - marketPriceUsd) / marketPriceUsd
+        : (marketPriceUsd - t.fillPriceUsd) / marketPriceUsd;
     trades.push({
       ts: t.ts,
       kind: t.kind,

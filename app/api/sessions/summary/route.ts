@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { readSessions, readEvents } from '@/lib/store/file-store';
 import { decryptField } from '@/lib/privacy/crypto';
 
-// Internal analytics view. Gated by ADMIN_TOKEN (sensitive: decrypts IP + precise geo). If the env
-// token is unset, the endpoint is disabled so PII is never served publicly.
 export async function GET(req: Request) {
   const token = process.env.ADMIN_TOKEN;
   if (!token) return NextResponse.json({ error: 'analytics view disabled (set ADMIN_TOKEN)' }, { status: 403 });

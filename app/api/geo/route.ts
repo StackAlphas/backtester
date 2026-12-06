@@ -3,8 +3,6 @@ import { cookies } from 'next/headers';
 import { upsertSession } from '@/lib/store/file-store';
 import { encryptField } from '@/lib/privacy/crypto';
 
-// Attach precise browser geolocation (lat/lng) to the session, encrypted at rest. Only called by
-// the client after the user accepts the permission prompt.
 export async function POST(req: Request) {
   const sid = (await cookies()).get('sid')?.value;
   if (!sid) return NextResponse.json({ error: 'no session' }, { status: 400 });

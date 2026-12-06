@@ -71,7 +71,6 @@ const TOKEN_TABS: { k: TokenTab; label: string }[] = [
   { k: 'top', label: 'Top volume' },
   { k: 'stocks', label: 'Stocks' },
 ];
-// One-click starting points so users don't face six blank number fields.
 const PRESETS: { k: string; hint: string; r: Partial<RuleSet> }[] = [
   { k: 'Safer', hint: 'tighter stops, shorter hold', r: { tpPct: 50, slPct: 15, trailPct: 25, maxHoldDays: 7 } },
   { k: 'Balanced', hint: 'a sensible default', r: { tpPct: 100, slPct: 25, trailPct: 40, maxHoldDays: 14 } },
@@ -84,7 +83,6 @@ const fmtUsd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(n).toFixed(2)}`;
 const compact = (n: number) =>
   n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(0)}k` : `$${n.toFixed(0)}`;
 
-// Same-origin API by default (single Next app). Set NEXT_PUBLIC_API_URL to point at a separate API.
 const API = process.env.NEXT_PUBLIC_API_URL ?? '';
 
 const fmtPrice = (n: number) => (n >= 1 ? `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : `$${n > 0 ? n.toPrecision(3) : '0'}`);
@@ -166,7 +164,6 @@ export default function Home() {
     try { localStorage.setItem('mode', m); } catch {}
   };
 
-  // ---- Consent-gated analytics (sessions, IP, precise geo, activity events) ----
   const track = useCallback((type: string, payload?: Record<string, unknown>) => {
     if (!consentRef.current) return;
     try {
@@ -235,7 +232,6 @@ export default function Home() {
 
   useEffect(() => { loadDiscovery(maxAge); }, [maxAge, loadDiscovery]);
 
-  // Realtime token feed over SSE: the server streams updated rows every ~10s (feed tabs only).
   useEffect(() => {
     if (tokenTab === 'survivors') return;
     setTokensLoading(true);
@@ -247,7 +243,7 @@ export default function Home() {
         if (j.tokens) { setTokens(j.tokens); setTokensLoading(false); setTokenLive(true); }
       } catch {}
     };
-    es.onerror = () => setTokenLive(false); // EventSource auto-reconnects
+    es.onerror = () => setTokenLive(false);
     track('token_explore', { feed: tokenTab });
     return () => es.close();
   }, [tokenTab, track]);
@@ -318,7 +314,6 @@ export default function Home() {
 
   const applyCell = (c: SweepCell) => setRules((r) => ({ ...r, tpPct: c.tpPct, slPct: c.slPct }));
 
-  // Restore a previously connected wallet from local storage (no server session cookie).
   useEffect(() => {
     try { const w = localStorage.getItem('wallet'); if (w) setWallet(w); } catch {}
   }, []);
@@ -425,7 +420,6 @@ export default function Home() {
     setTimeout(() => setCopied(false), 1600);
   };
 
-  // Rehydrate a shared run from the URL once on load.
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
     if (![...sp.keys()].length) return;
@@ -485,7 +479,6 @@ export default function Home() {
       </header>
 
       <main className="workspace">
-        {/* ---------- Strategy rail (persistent controls) ---------- */}
         <aside className="rail" id="strategy">
           <div className="rail-card">
             <div className="step">Step 1 · Strategy</div>
@@ -533,9 +526,7 @@ export default function Home() {
           </div>
         </aside>
 
-        {/* ---------- Main stage ---------- */}
         <section className="stage">
-          {/* Step 2: pick a token */}
           <div className="stage-pick">
             <div className="step">Step 2 · Pick a token</div>
             <TokenSearch onPick={backtestRow} busy={loading} />
@@ -548,7 +539,6 @@ export default function Home() {
             <div className="result-loading"><span className="spinner" /> Replaying real pool history with honest fees &amp; slippage…</div>
           )}
 
-          {/* Step 3: result (focal point) */}
           {!loading && report && (
             <section className="panel result" id="report">
               <div className="panel-head">
@@ -629,7 +619,6 @@ export default function Home() {
             </section>
           )}
 
-          {/* First-run intro (only before the first result) */}
           {!loading && !report && (
             <div className="intro">
               <span className="live-badge"><i /> Live Coingecko data</span>
@@ -642,7 +631,6 @@ export default function Home() {
             </div>
           )}
 
-          {/* Discovery feeds */}
           <section className="panel tokens">
             <div className="panel-head">
               <div>
@@ -1051,7 +1039,7 @@ function TokenExplorer({ tokens, loading, onBacktest, busy }: { tokens: TokenRow
           </thead>
           <tbody>
             {tokens.map((t, i) => (
-              <tr key={t.poolAddress}>
+              <tr key={t.poolAddress} className="clickable" onClick={() => !busy && onBacktest(t)} title={`Backtest ${t.symbol || t.name}`}>
                 <td className="n dim">{i + 1}</td>
                 <td>
                   <div className="coin">
@@ -1072,7 +1060,7 @@ function TokenExplorer({ tokens, loading, onBacktest, busy }: { tokens: TokenRow
                 <td className="n">{compact(t.volume24hUsd)}</td>
                 <td className="n">{compact(t.fdvUsd)}</td>
                 <td className="n dim">{fmtAge(t.ageDays)}</td>
-                <td><button className="btn primary xs" disabled={busy} onClick={() => onBacktest(t)}>Backtest</button></td>
+                <td className="go">Backtest ›</td>
               </tr>
             ))}
           </tbody>
@@ -1225,7 +1213,6 @@ font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-s
 -webkit-font-smoothing:antialiased;letter-spacing:-0.01em;}
 .bg-orbs{position:fixed;inset:0;pointer-events:none;z-index:0;
 background:radial-gradient(760px 340px at 22% -12%,rgba(139,242,77,.07),transparent 62%);}
-/* ---- Top bar (sticky) ---- */
 .topbar{position:sticky;top:0;z-index:30;display:flex;justify-content:space-between;align-items:center;gap:16px;
 padding:11px 24px;border-bottom:1px solid var(--border);background:rgba(10,11,10,.72);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);}
 .brand{display:flex;align-items:center;gap:10px;}
@@ -1246,7 +1233,6 @@ background:var(--accent);box-shadow:0 3px 14px rgba(139,242,77,.3);}
 .seg button{border:0;background:transparent;color:var(--text-dim);font-size:13.5px;font-weight:550;padding:7px 17px;border-radius:999px;cursor:pointer;transition:.15s;}
 .seg button.on{background:var(--accent-soft);color:var(--text);}
 
-/* ---- Workspace: strategy rail + main stage ---- */
 .workspace{position:relative;z-index:1;max-width:var(--maxw);margin:0 auto;padding:26px 24px 80px;display:grid;grid-template-columns:316px minmax(0,1fr);gap:26px;align-items:start;}
 .rail{position:sticky;top:74px;}
 .rail-card{background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--r-lg);padding:20px;display:flex;flex-direction:column;gap:12px;}
@@ -1274,7 +1260,6 @@ background:var(--accent);box-shadow:0 3px 14px rgba(139,242,77,.3);}
 .dim.sm{font-size:13.5px;}
 .scan-line{margin:4px 0 16px;}.scan-line b{color:var(--text);}
 
-/* ---- First-run intro + loading ---- */
 .intro{background:radial-gradient(520px 200px at 28% -10%,rgba(139,242,77,.08),transparent 68%),var(--bg-elev);border:1px solid var(--border);border-radius:var(--r-lg);padding:30px;}
 .intro h1{font-size:34px;line-height:1.12;font-weight:680;margin:14px 0 12px;letter-spacing:-0.025em;}
 .intro h1 em{font-style:normal;background:linear-gradient(120deg,var(--accent),var(--accent-2));-webkit-background-clip:text;background-clip:text;color:transparent;}
@@ -1430,6 +1415,8 @@ th{color:var(--text-faint);font-weight:500;font-size:12px;text-transform:upperca
 .coin-sym{font-weight:650;}
 .coin-name{color:var(--text-faint);font-size:12px;max-width:120px;overflow:hidden;text-overflow:ellipsis;}
 .chip.chain{border-color:var(--border-strong);color:var(--text-dim);}
+.tex-table .go{color:var(--accent);font-weight:650;white-space:nowrap;text-align:right;}
+.tex-table tr.clickable:hover .go{text-decoration:underline;}
 .btn.xs{padding:6px 12px;font-size:12.5px;}
 .live-dot{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--good);font-weight:650;text-transform:uppercase;letter-spacing:.05em;}
 .live-dot i{width:7px;height:7px;border-radius:50%;background:var(--good);box-shadow:0 0 8px var(--good);animation:pulse 1.6s infinite;}
@@ -1447,7 +1434,6 @@ tr.clickable:hover td{background:var(--bg-elev2);}
 .page-foot{margin-top:48px;padding-top:20px;border-top:1px solid var(--border);color:var(--text-faint);font-size:13.5px;}
 .page-foot a{color:var(--text-dim);}
 
-/* Pro mode: calmer, denser, numbers-first */
 .root.pro .bg-orbs{opacity:.3;}
 .root.pro .intro{display:none;}
 .root.pro .card,.root.pro .tile,.root.pro .panel{border-radius:10px;}

@@ -2,12 +2,6 @@ import snapshot from '../../../data/recorded-calls.json';
 import type { CallInput } from '../simulate';
 import type { UniverseSource, UniverseMeta, UniverseQuery } from './types';
 
-/**
- * The built-in, survivorship-bias-free universe: the real calls the live Stack Alpha
- * scanner fired, logged at discovery time for every candidate (not just survivors).
- * Read-only snapshot committed at data/recorded-calls.json — no database at runtime.
- */
-
 interface RawCall {
   id: number;
   symbol: string | null;
@@ -31,7 +25,6 @@ interface SnapshotShape {
 
 const snap = snapshot as unknown as SnapshotShape;
 
-/** Map the raw snapshot rows to engine CallInput, keeping only usable calls. */
 function usableCalls(): CallInput[] {
   return snap.calls
     .filter((c) => c.poolAddress && c.alertedAt && c.priceAtAlert != null && c.priceAtAlert > 0)

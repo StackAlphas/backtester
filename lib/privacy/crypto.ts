@@ -1,10 +1,5 @@
 import crypto from 'node:crypto';
 
-/**
- * AES-256-GCM for sensitive fields at rest (IP, precise lat/lng). The key comes from
- * SESSION_ENC_KEY (64 hex chars = 32 bytes); a derived dev fallback is used if unset so the app
- * runs locally — set a real key in production. Format: iv:tag:ciphertext (all base64).
- */
 function getKey(): Buffer {
   const hex = process.env.SESSION_ENC_KEY || '';
   if (/^[0-9a-fA-F]{64}$/.test(hex)) return Buffer.from(hex, 'hex');

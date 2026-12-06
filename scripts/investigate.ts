@@ -1,12 +1,8 @@
-/* Investigation: do most tokens/stocks lose regardless of strategy? Runs the REAL engine
- * (simulateCall + the same OHLCV stitch as the app) over 100 tokens × 100 strategies → CSV.
- * Run: npx tsx scripts/investigate.ts */
 import fs from 'node:fs';
 import { coingecko, type Candle, type TokenFeed } from '../lib/coingecko/onchain';
 import { simulateCall, type CallInput } from '../lib/backtest/simulate';
 import { mergeRuleSet } from '../lib/ruleset';
 
-// load .env.local (coingecko reads env lazily, so setting it here is fine)
 for (const line of fs.readFileSync('.env.local', 'utf8').split(/\r?\n/)) {
   const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
   if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim();
@@ -39,13 +35,11 @@ async function windowFor(pool: string, entryTs: number): Promise<Candle[]> {
 const typical = (c: Candle) => (c.high + c.low + c.close) / 3;
 
 async function main() {
-  // 100 strategies: TP × SL × trailing grid
   const tps = [30, 60, 100, 200, 400], sls = [15, 25, 40, 70], trails = [20, 40, 60, 90, 99];
   const strategies: { id: number; tpPct: number; slPct: number; trailPct: number }[] = [];
   let sid = 0;
   for (const tpPct of tps) for (const slPct of sls) for (const trailPct of trails) strategies.push({ id: ++sid, tpPct, slPct, trailPct });
 
-  // ~100 tokens, gathered PER FEED so stocks are guaranteed represented (the user flagged stocks).
   const feeds: TokenFeed[] = ['trending', 'top', 'new', 'stocks'];
   const PER_FEED = 25;
   const seen = new Map<string, { symbol: string; mint: string; poolAddress: string; liquidityUsd: number; feed: string }>();
@@ -66,9 +60,6 @@ async function main() {
   const now = Math.floor(Date.now() / 1000);
   console.log(`gathered ${tokens.length} tokens across ${feeds.join('/')}, ${strategies.length} strategies × 2 bases → ${tokens.length * strategies.length * 2} combos`);
 
-  // Two entry bases, compared side by side:
-  //  - "earliest-open" = the CURRENT single-token default: buy the pool's first daily candle OPEN, hold 14d.
-  //  - "recent-typical" = the PROPOSED FIX: buy ~14d ago at the entry candle's typical price ((H+L+C)/3), hold to now.
   type Basis = 'earliest-open' | 'recent-typical';
   const header = ['token', 'mint', 'feed', 'basis', 'strategyId', 'tpPct', 'slPct', 'trailPct', 'maxHoldDays', 'tradeUsd', 'candles', 'paperPeak', 'realized', 'exitReason', 'sellable', 'pnlUsd', 'entryPrice', 'windowMedian', 'entryVsMedian'];
   const lines: string[] = [header.join(',')];
@@ -106,7 +97,6 @@ async function main() {
     if (!daily.length) return;
     const genesisTs = daily[0].ts;
 
-    // CURRENT behavior: earliest candle, raw open.
     try {
       const entryTs = genesisTs;
       const entryPrice = daily[0].open > 0 ? daily[0].open : daily[0].close;
@@ -114,7 +104,6 @@ async function main() {
       runBasis(t, 'earliest-open', entryTs, entryPrice, candles);
     } catch {}
 
-    // PROPOSED FIX: enter ~14d ago (clamped to >= genesis for young tokens), robust typical price.
     try {
       const entryTs = Math.max(genesisTs, now - HOLD_D * DAY);
       const candles = await windowFor(t.poolAddress, entryTs);

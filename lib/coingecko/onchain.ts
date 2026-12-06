@@ -1,21 +1,7 @@
-/**
- * Coingecko onchain API client — the data engine for the Stack Alpha Backtester.
- *
- * SERVER-ONLY. The API key lives in COINGECKO_API_KEY (never NEXT_PUBLIC_, never shipped
- * to the browser). This is the authenticated, full-history counterpart to the free
- * GeckoTerminal data: same onchain dataset, but with OHLCV history back to 2021, pool
- * trades, and — critically — the pools that have since died, which Coingecko retains.
- * That retention is what makes a survivorship-bias-free backtest possible.
- *
- * Docs: https://docs.coingecko.com/  (onchain endpoints; network id = "solana")
- * Auth header: x-cg-pro-api-key
- */
-
-
 export type Timeframe = 'day' | 'hour' | 'minute';
 
 export interface Candle {
-  ts: number; // unix seconds (bucket open time)
+  ts: number;
   open: number;
   high: number;
   low: number;
@@ -42,39 +28,36 @@ export interface OnchainPool {
   priceUsd: number;
 }
 
-/** A live pool summary for discovery — fields confirmed present in the V4 probe. */
 export interface PoolSummary {
   poolAddress: string;
   name: string;
   baseMint: string;
   poolCreatedAt: Date | null;
-  liquidityUsd: number; // reserve_in_usd
-  volume24hUsd: number; // volume_usd.h24
-  priceUsd: number; // base_token_price_usd
-  priceChange24hPct: number; // price_change_percentage.h24
-  uniqueTraders24h: number; // transactions.h24.unique_traders
+  liquidityUsd: number;
+  volume24hUsd: number;
+  priceUsd: number;
+  priceChange24hPct: number;
+  uniqueTraders24h: number;
 }
 
-/** Token security/holder data for the survival + quality checks. */
 export interface TokenSecurity {
   mint: string;
   symbol: string;
   holdersCount: number;
-  top10Pct: number; // holders.distribution_percentage.top_10
+  top10Pct: number;
   isHoneypot: boolean;
   freezeAuthority: string | null;
   mintAuthority: string | null;
   gtScore: number | null;
-  launchpad: string | null; // launchpad_details (memecoin/launchpad signal)
+  launchpad: string | null;
 }
 
 export interface MegafilterOpts {
   minLiquidityUsd?: number;
-  sort?: string; // e.g. 'h24_volume_usd_desc'
+  sort?: string;
   page?: number;
 }
 
-/** A rich token row for the explorer table (price, changes, volume, FDV, age). */
 export interface TokenRow {
   poolAddress: string;
   mint: string;
@@ -92,47 +75,40 @@ export interface TokenRow {
 }
 export type TokenFeed = 'new' | 'trending' | 'top' | 'stocks';
 
-/** One swap by a wallet — for the execution-quality report. */
 export interface WalletTrade {
   poolAddress: string;
   dex: string;
-  ts: number; // unix seconds
+  ts: number;
   kind: 'buy' | 'sell';
-  tokenAddress: string; // the memecoin side (not SOL/stable)
-  fillPriceUsd: number; // the price the wallet actually got for that token
+  tokenAddress: string;
+  fillPriceUsd: number;
   volumeUsd: number;
   isAnomalous: boolean;
 }
 
 const NETWORK = 'solana';
 
-// Cache TTLs (ms). Live feeds get a short TTL (still realtime, just not re-fetched on every
-// window toggle); immutable historical OHLCV is cached for the whole session.
 const TTL = {
-  feed: 45_000, // trending / megafilter / new_pools
-  token: 300_000, // token info (holders/security change slowly)
-  pools: 60_000, // pools-for-token
-  trades: 30_000, // recent pool trades
-  ohlcvLive: 60_000, // OHLCV window touching ~now
-  ohlcvHistorical: Infinity, // OHLCV window fully in the past is immutable
+  feed: 45_000,
+  token: 300_000,
+  pools: 60_000,
+  trades: 30_000,
+  ohlcvLive: 60_000,
+  ohlcvHistorical: Infinity,
 } as const;
 
 interface CacheEntry {
   value: any;
-  expires: number; // epoch ms; Infinity for immutable
+  expires: number;
 }
 
 export class CoingeckoOnchain {
-  /** Read env lazily so the client works regardless of when env is loaded (Next or standalone). */
   private get base(): string {
     return (process.env.COINGECKO_BASE_URL || 'https://pro-api.coingecko.com/api/v3').replace(/\/+$/, '');
   }
   private get key(): string {
     return process.env.COINGECKO_API_KEY || '';
   }
-  /** In-process response cache. Short TTL for live data, effectively permanent for immutable
-   *  historical windows. Makes window toggles and repeat backtests instant and cheap. A durable
-   *  (Neon/KV) layer can replace this later without touching callers. */
   private readonly cache = new Map<string, CacheEntry>();
 
   get isConfigured(): boolean {
@@ -180,11 +156,6 @@ export class CoingeckoOnchain {
     return typeof j?.gecko_says === 'string';
   }
 
-  /**
-   * Historical OHLCV for a pool, oldest→newest. `before` (unix seconds) returns up to
-   * `limit` candles strictly before that time, so to capture a window [from, to] pass
-   * before=to and a limit covering the span. Works for pools that are now dead.
-   */
   async ohlcv(
     poolAddress: string,
     timeframe: Timeframe,
@@ -195,7 +166,6 @@ export class CoingeckoOnchain {
     q.set('limit', String(opts.limit ?? 1000));
     if (opts.before) q.set('before_timestamp', String(opts.before));
     q.set('currency', opts.currency ?? 'usd');
-    // A window that ends comfortably in the past is immutable → cache for the session.
     const nowSec = Math.floor(Date.now() / 1000);
     const ttlMs = opts.before && opts.before < nowSec - 7200 ? TTL.ohlcvHistorical : TTL.ohlcvLive;
     const j = await this.getJson(
@@ -216,7 +186,6 @@ export class CoingeckoOnchain {
       .sort((a, b) => a.ts - b.ts);
   }
 
-  /** Recent trades for a pool — used to gauge current sell-side liquidity. */
   async poolTrades(poolAddress: string, minVolumeUsd = 0): Promise<PoolTrade[]> {
     const q = new URLSearchParams();
     if (minVolumeUsd > 0) q.set('trade_volume_in_usd_greater_than', String(minVolumeUsd));
@@ -261,7 +230,6 @@ export class CoingeckoOnchain {
     });
   }
 
-  /** Parse one pool node (trending / megafilter / pools share this attribute shape). */
   private parsePoolSummary(p: any): PoolSummary {
     const a = p.attributes ?? {};
     const baseId: string = p.relationships?.base_token?.data?.id ?? '';
@@ -278,22 +246,17 @@ export class CoingeckoOnchain {
     };
   }
 
-  /** Trending Solana pools — a live candidate feed for discovery. */
   async trendingPools(page = 1): Promise<PoolSummary[]> {
     const j = await this.getJson(`/onchain/networks/${NETWORK}/trending_pools?page=${page}`, { ttlMs: TTL.feed });
     return (j?.data ?? []).map((p: any) => this.parsePoolSummary(p));
   }
 
-  /** Recently created Solana pools — the primary feed for young survivors (max-age filtering). */
   async newPools(page = 1): Promise<PoolSummary[]> {
     const j = await this.getJson(`/onchain/networks/${NETWORK}/new_pools?page=${page}`, { ttlMs: TTL.feed });
     return (j?.data ?? []).map((p: any) => this.parsePoolSummary(p));
   }
 
-  /** Rich token rows for the explorer table (new / trending / top-by-volume), with base-token
-   *  symbol + image resolved from the included relationships. */
   async tokenList(feed: TokenFeed, page = 1, ttlMs: number = TTL.feed): Promise<TokenRow[]> {
-    // Tokenized stocks (xStocks) on Solana come from the pool search, deduped per token.
     if (feed === 'stocks') return this.searchTokens('xStock', ttlMs, 40);
     const path =
       feed === 'trending'
@@ -331,7 +294,6 @@ export class CoingeckoOnchain {
     };
   }
 
-  /** Search any Solana token by name/symbol/address → one row per token (best-liquidity pool). */
   async searchTokens(query: string, ttlMs = 30_000, limit = 12): Promise<TokenRow[]> {
     const q = query.trim();
     if (!q) return [];
@@ -352,10 +314,6 @@ export class CoingeckoOnchain {
     return [...best.values()].sort((a, b) => b.liquidityUsd - a.liquidityUsd).slice(0, limit);
   }
 
-  /**
-   * Exclusive megafilter — server-side filtered candidate feed. Confirmed path in V4:
-   * /onchain/pools/megafilter?networks=solana (the /networks/solana/pools/megafilter form is 404).
-   */
   async megafilterPools(opts: MegafilterOpts = {}): Promise<PoolSummary[]> {
     const q = new URLSearchParams({ networks: NETWORK });
     if (opts.minLiquidityUsd) q.set('reserve_in_usd_min', String(opts.minLiquidityUsd));
@@ -365,7 +323,6 @@ export class CoingeckoOnchain {
     return (j?.data ?? []).map((p: any) => this.parsePoolSummary(p));
   }
 
-  /** A wallet's recent swaps — the universe for the execution-quality report. */
   async walletTrades(address: string): Promise<WalletTrade[]> {
     const j = await this.getJson(`/onchain/networks/${NETWORK}/wallets/${address}/trades`, { ttlMs: TTL.trades });
     const rows: any[] = j?.data ?? [];
@@ -387,7 +344,6 @@ export class CoingeckoOnchain {
       .filter((t) => t.poolAddress && t.fillPriceUsd > 0 && t.volumeUsd > 0 && t.ts > 0);
   }
 
-  /** Token security + holder data for the survival/quality checks. Null if not indexed. */
   async tokenInfo(mint: string): Promise<TokenSecurity | null> {
     const j = await this.getJson(`/onchain/networks/${NETWORK}/tokens/${mint}/info`, { ttlMs: TTL.token });
     const a = j?.data?.attributes;

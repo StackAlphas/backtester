@@ -1,16 +1,3 @@
-/**
- * ONE-OFF exporter — NOT part of the running app.
- *
- * Produces `data/recorded-calls.json`: the real calls our live Stack Alpha scanner fired,
- * read from its Postgres (Neon) `launch_candidates` table. That table logs EVERY candidate
- * the scanner saw at discovery time (watching / alerted / rejected), not just survivors —
- * which is what makes the backtest universe free of survivorship bias.
- *
- * Usage (run once, against the scanner's DB — requires `pg`):
- *   DATABASE_URL=postgres://... npx tsx scripts/export-recorded-calls.ts
- *
- * The committed snapshot was generated this way; the app itself never touches the DB.
- */
 import { writeFileSync } from 'node:fs';
 import pg from 'pg';
 

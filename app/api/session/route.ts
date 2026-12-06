@@ -4,8 +4,6 @@ import crypto from 'node:crypto';
 import { upsertSession } from '@/lib/store/file-store';
 import { encryptField } from '@/lib/privacy/crypto';
 
-// Bootstrap a session after the user consents. Captures full IP (encrypted at rest) + coarse geo
-// from edge headers. Precise geo is attached separately via /api/geo after the permission prompt.
 const SID = 'sid';
 const VID = 'vid';
 

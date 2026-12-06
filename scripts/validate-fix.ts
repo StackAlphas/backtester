@@ -1,4 +1,3 @@
-/* Validate the fix through the REAL app path at scale: per-feed median realized. */
 import fs from 'node:fs';
 import { coingecko, type Candle } from '../lib/coingecko/onchain';
 import { TokenListSource } from '../lib/backtest/sources/token-list';
