@@ -8,8 +8,8 @@ included), and see what you could really have banked after fees, slippage, and s
 
 ## Links
 
-- **Live app:** _<add your Vercel URL>_
-- **Repo:** _<add your public GitHub URL>_
+- **Live app:** https://backtester-beta.vercel.app/
+- **Repo:** https://github.com/StackAlphas/backtester
 - **Demo video (≤3 min):** _<add your YouTube/Loom/X link>_
 
 ## The problem

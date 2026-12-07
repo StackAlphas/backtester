@@ -46,13 +46,13 @@ discovery loop + Solana + delight are how we also exceed the *other* five instea
 - [x] **README** — setup, `.env.example` (no real keys ✓), "How Coingecko API is used", "How Solana
       is used", built-from-1-Dec, **Deploy (Vercel)** section + API route list. *(Screenshots pending.)*
 - [x] **Coingecko attribution** — UI footer badge + README.
-- [x] **Build + tests green** — `next build` passes (8 routes), 21/21 Vitest, `tsc` clean. Key safe
-      (only `.env.example` tracked; no `CG-` key in the repo).
+- [x] **Build + tests green** — `next build` passes (20 routes), 21/21 Vitest, `tsc` clean, API
+      smoke tests 200. Key safe (only `.env.example` tracked; no `CG-` key in the repo).
 - [x] **Docs** — the `Docs/{implemented,ongoing}` tree is the design record (planned/ is empty).
 - [x] **Submission write-up** — `SUBMISSION.md` (judge-facing, ready to paste into Earn) with links placeholders.
 - [x] **Saved-run snapshots** `/r/<id>` for sharing frozen results (file-backed).
-- [ ] **Public GitHub repo** — local repo on `master`, **no remote yet** (needs the user's GitHub).
-- [ ] **Live app/demo URL** — deploy to Vercel with `COINGECKO_API_KEY` env (steps in README).
+- [x] **Public GitHub repo** — https://github.com/StackAlphas/backtester (`main`, sole-authored).
+- [x] **Live app/demo URL** — https://backtester-beta.vercel.app/ (Vercel, redeploys on push).
 - [ ] **Demo video ≤ 3 min** (script below) — user task.
 - [ ] **Screenshots/GIFs** in README — user task (2–4).
 
