@@ -1,8 +1,8 @@
-# Stack Alpha Backtester — Superteam Earn submission
+# Stack Alpha Backtester: Superteam Earn submission
 
-**Track:** Long Tail — Trading & Financial Markets with Coingecko Data (Solana)
+**Track:** Long Tail: Trading & Financial Markets with Coingecko Data (Solana)
 
-**One-liner:** Honest, realtime, survivorship-bias-free strategy validation for Solana — discover
+**One-liner:** Honest, realtime, survivorship-bias-free strategy validation for Solana: discover
 the memecoins that *actually* survived, backtest your exit rules on real pool history (dead pools
 included), and see what you could really have banked after fees, slippage, and sellability.
 
@@ -19,30 +19,30 @@ couldn't actually have made vanish from history, so backtests brag about 3×/5×
 
 ## What it does
 
-- **Live top-survivor leaderboard** — scans current Solana pools and surfaces the top memecoins that
+- **Live top-survivor leaderboard:** scans current Solana pools and surfaces the top memecoins that
   are young enough, have 1,000+ real 24h traders, and aren't rugs (not a honeypot, no live freeze
   authority, still sellable), each with the transparent checks that qualified it.
-- **Realtime, honest backtester** — paste any token or pick a survivor; entry resolved live from
+- **Realtime, honest backtester:** paste any token or pick a survivor; entry resolved live from
   Coingecko, **minute-resolution intrabar fills**, constant-product slippage, and an exit haircut by
   **real traded volume** so a paper "winner" in a dead pool is correctly marked unsellable.
-- **The Reality Check & Reality Score** — the paper multiple animates up, then collapses to what was
+- **The Reality Check & Reality Score:** the paper multiple animates up, then collapses to what was
   realizable, with the survivorship gap. Plus realized **percentile distribution** and an **entry
   survivorship funnel**.
-- **Robustness sweep** — a TP×SL heatmap showing a robust region, not one overfit cell.
-- **Wallet execution-quality report** — connect a Solana wallet (sign-in with Solana) and analyze
+- **Robustness sweep:** a TP×SL heatmap showing a robust region, not one overfit cell.
+- **Wallet execution-quality report:** connect a Solana wallet (sign-in with Solana) and analyze
   your own recent swaps vs the market price at each fill: the hidden cost of slippage.
-- **Share** — OG result card, reproducible permalink, saved-run snapshots, CSV/JSON export.
+- **Share:** OG result card, reproducible permalink, saved-run snapshots, CSV/JSON export.
 
 ## How Coingecko API is used
 
-Coingecko is the data engine — every number comes from it, live, server-side. Endpoints:
+Coingecko is the data engine: every number comes from it, live, server-side. Endpoints:
 
-- `/onchain/pools/megafilter?networks=solana`, `/onchain/networks/solana/{new_pools,trending_pools}` — discovery
-- `/onchain/networks/solana/tokens/{mint}/info` — holders, top-10, `is_honeypot`, mint/freeze authority, launchpad
-- `/onchain/networks/solana/tokens/{mint}/pools` — canonical pool resolution
-- `/onchain/networks/solana/pools/{pool}/ohlcv/{hour|minute}` — price path **including dead pools**; minute candles for honest intrabar fills
-- `/onchain/networks/solana/pools/{pool}/trades` — sell-side liquidity
-- `/onchain/networks/solana/wallets/{address}/trades` — the execution-quality report
+- `/onchain/pools/megafilter?networks=solana`, `/onchain/networks/solana/{new_pools,trending_pools}`: discovery
+- `/onchain/networks/solana/tokens/{mint}/info`: holders, top-10, `is_honeypot`, mint/freeze authority, launchpad
+- `/onchain/networks/solana/tokens/{mint}/pools`: canonical pool resolution
+- `/onchain/networks/solana/pools/{pool}/ohlcv/{hour|minute}`: price path **including dead pools**; minute candles for honest intrabar fills
+- `/onchain/networks/solana/pools/{pool}/trades`: sell-side liquidity
+- `/onchain/networks/solana/wallets/{address}/trades`: the execution-quality report
 
 **Why it's core:** a survivorship-bias-free backtest is impossible without a source that retains
 OHLCV for pools that have since died. Free sources drop them; Coingecko keeps them.
@@ -75,4 +75,4 @@ No database required. See the repo `README.md` for full setup, methodology, and 
 ## Attribution
 
 Market data by [Coingecko](https://www.coingecko.com). Uses the Coingecko API; not endorsed or
-certified by Coingecko. Not financial advice — results show methodology, not a recommendation.
+certified by Coingecko. Not financial advice. Results show methodology, not a recommendation.
