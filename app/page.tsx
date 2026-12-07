@@ -165,6 +165,8 @@ export default function Home() {
   const [stockRefs, setStockRefs] = useState<Record<string, { ticker: string; referenceUsd: number | null; asOf: string | null }>>({});
   const stockRefKey = useRef('');
   const [buy, setBuy] = useState<{ mint: string; symbol: string } | null>(null);
+  const [solBalance, setSolBalance] = useState<number | null>(null);
+  const [receive, setReceive] = useState(false);
   const [exec, setExec] = useState<ExecReport | null>(null);
   const [execLoading, setExecLoading] = useState(false);
   const [drill, setDrill] = useState<TradeResult | null>(null);
@@ -350,7 +352,8 @@ export default function Home() {
   const applyCell = (c: SweepCell) => setRules((r) => ({ ...r, tpPct: c.tpPct, slPct: c.slPct }));
 
   useEffect(() => {
-    try { const w = localStorage.getItem('wallet'); if (w) setWallet(w); } catch {}
+    try { const w = localStorage.getItem('wallet'); if (w) { setWallet(w); fetchBalance(w); } } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -359,6 +362,14 @@ export default function Home() {
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
   }, [walletMenuOpen]);
+
+  const fetchBalance = async (addr: string) => {
+    try {
+      const r = await fetch(`${API}/api/wallet/balance?address=${addr}`);
+      const j = await r.json();
+      if (typeof j.sol === 'number') setSolBalance(j.sol);
+    } catch {}
+  };
 
   const connectWallet = async () => {
     const provider = (window as unknown as { solana?: any }).solana;
@@ -392,6 +403,7 @@ export default function Home() {
       if (j.wallet) {
         setWallet(j.wallet);
         try { localStorage.setItem('wallet', j.wallet); } catch {}
+        fetchBalance(j.wallet);
         track('wallet_connect');
       } else setErr(j.error || 'sign-in failed');
     } catch (e) {
@@ -405,6 +417,7 @@ export default function Home() {
     try { (window as unknown as { solana?: any }).solana?.disconnect?.(); } catch {}
     try { localStorage.removeItem('wallet'); } catch {}
     setWallet(null);
+    setSolBalance(null);
     setExec(null);
   };
 
@@ -527,11 +540,16 @@ export default function Home() {
           {wallet ? (
             <div className="wallet-wrap" ref={walletMenuRef}>
               <button className="wallet on" onClick={() => setWalletMenuOpen((o) => !o)} title="Wallet menu" aria-haspopup="menu" aria-expanded={walletMenuOpen}>
-                <i /> {shortAddr(wallet)} <span className="caret">▾</span>
+                <i /> {solBalance != null ? `${solBalance.toFixed(solBalance >= 1 ? 2 : 3)} SOL` : shortAddr(wallet)} <span className="caret">▾</span>
               </button>
               {walletMenuOpen && (
                 <div className="wallet-menu" role="menu">
+                  <div className="wm-head">
+                    <span className="wm-addr">{shortAddr(wallet)}</span>
+                    <span className="wm-bal">{solBalance != null ? `${solBalance.toFixed(4)} SOL` : '…'}</span>
+                  </div>
                   <button role="menuitem" onClick={() => { navigator.clipboard?.writeText(wallet); setWalletCopied(true); setTimeout(() => setWalletCopied(false), 1200); }}>{walletCopied ? 'Copied ✓' : 'Copy address'}</button>
+                  <button role="menuitem" onClick={() => { setWalletMenuOpen(false); setReceive(true); }}>Receive tokens</button>
                   <a role="menuitem" href={`https://solscan.io/account/${wallet}`} target="_blank" rel="noreferrer" onClick={() => setWalletMenuOpen(false)}>View on Solscan ↗</a>
                   <button role="menuitem" className="danger" onClick={() => { setWalletMenuOpen(false); disconnectWallet(); }}>Disconnect</button>
                 </div>
@@ -800,7 +818,36 @@ export default function Home() {
 
       {drill && report && <TradeDrill trade={drill} ruleSet={report.ruleSet} onClose={() => setDrill(null)} />}
       {buy && <BuyModal mint={buy.mint} symbol={buy.symbol} wallet={wallet} onConnect={connectWallet} walletBusy={walletBusy} onClose={() => setBuy(null)} />}
+      {receive && wallet && <ReceiveModal address={wallet} onClose={() => setReceive(false)} />}
       {consent === null && <ConsentBanner onAccept={acceptConsent} onDecline={declineConsent} />}
+    </div>
+  );
+}
+
+function ReceiveModal({ address, onClose }: { address: string; onClose: () => void }) {
+  const [qr, setQr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    let on = true;
+    import('qrcode')
+      .then((mod) => ((mod as unknown as { default?: typeof import('qrcode') }).default ?? mod).toDataURL(address, { width: 224, margin: 1, color: { dark: '#0a0b0a', light: '#ffffff' } }))
+      .then((d) => { if (on) setQr(d); })
+      .catch(() => {});
+    return () => { on = false; };
+  }, [address]);
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal receive" onClick={(e) => e.stopPropagation()}>
+        <button className="modal-close" onClick={onClose}>✕</button>
+        <div className="card-title">Receive tokens</div>
+        <p className="dim sm">Send SOL or any SPL token to this Solana address.</p>
+        <div className="receive-qr-wrap">{qr ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="receive-qr" src={qr} alt="Wallet address QR code" width={224} height={224} />
+        ) : <div className="receive-qr placeholder" />}</div>
+        <div className="receive-addr">{address}</div>
+        <button className="btn primary buy-connect" onClick={() => { navigator.clipboard?.writeText(address); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? 'Copied ✓' : 'Copy address'}</button>
+      </div>
     </div>
   );
 }
@@ -1558,6 +1605,14 @@ background:var(--accent);box-shadow:0 3px 14px rgba(139,242,77,.3);}
 .wallet-menu button,.wallet-menu a{display:block;width:100%;text-align:left;background:transparent;border:0;color:var(--text);font-size:13px;font-family:inherit;padding:8px 10px;border-radius:7px;cursor:pointer;text-decoration:none;}
 .wallet-menu button:hover,.wallet-menu a:hover{background:var(--bg-elev2);}
 .wallet-menu .danger{color:var(--bad);}
+.wm-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 10px 9px;border-bottom:1px solid var(--border);margin-bottom:4px;}
+.wm-addr{font-family:var(--mono);font-size:12.5px;color:var(--text-dim);}
+.wm-bal{font-family:var(--mono);font-size:12.5px;color:var(--accent);font-weight:650;}
+.modal.receive{max-width:360px;text-align:center;}
+.receive-qr-wrap{display:flex;justify-content:center;margin:16px 0;}
+.receive-qr{border-radius:12px;background:#fff;padding:10px;width:224px;height:224px;}
+.receive-qr.placeholder{background:var(--bg-elev2);border:1px solid var(--border);}
+.receive-addr{font-family:var(--mono);font-size:12px;color:var(--text-dim);word-break:break-all;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:14px;}
 .wallet i{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);}
 .wallet:disabled{opacity:.6;cursor:default;}
 .seg{display:flex;background:var(--bg-elev);border:1px solid var(--border);border-radius:999px;padding:3px;}
@@ -1817,5 +1872,8 @@ tr.clickable:hover td{background:var(--bg-elev2);}
   .search{min-width:0;}
   .actions{width:100%;}
   .actions .btn{flex:1;}
+  .panel.tokens{margin-left:-13px;margin-right:-13px;padding:14px 0;border-radius:0;border-left:0;border-right:0;}
+  .panel.tokens > *{padding-left:10px;padding-right:10px;}
+  .panel.tokens .card.tex{padding:0;border:0;background:transparent;}
 }
 `;
