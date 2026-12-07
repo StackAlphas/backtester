@@ -360,6 +360,21 @@ export class CoingeckoOnchain {
       launchpad: a.launchpad_details ?? null,
     };
   }
+
+  // Non-onchain Coingecko Pro endpoints (same base + key) for the derivatives/spot tools.
+  async derivatives(): Promise<any[]> {
+    const j = await this.getJson('/derivatives', { ttlMs: 30_000 });
+    return Array.isArray(j) ? j : [];
+  }
+
+  async simplePrice(ids: string[]): Promise<Record<string, number>> {
+    const uniq = [...new Set(ids.filter(Boolean))];
+    if (!uniq.length) return {};
+    const j = await this.getJson(`/simple/price?ids=${encodeURIComponent(uniq.join(','))}&vs_currencies=usd`, { ttlMs: 20_000 });
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(j ?? {})) out[k] = Number((v as any)?.usd) || 0;
+    return out;
+  }
 }
 
 function sleep(ms: number) {

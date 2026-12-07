@@ -3,6 +3,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_RULESET } from '@/lib/ruleset';
 import type { BacktestReport, RuleSet, TradeResult } from '@/lib/backtest/types';
+import type { LpPoolPlan } from '@/lib/lp/planner';
+import type { FundingReport } from '@/lib/derivatives/funding';
 
 type MaxAge = '24h' | '7d' | '2w' | '1m';
 
@@ -76,12 +78,18 @@ const PRESETS: { k: string; hint: string; r: Partial<RuleSet> }[] = [
   { k: 'Balanced', hint: 'a sensible default', r: { tpPct: 100, slPct: 25, trailPct: 40, maxHoldDays: 14 } },
   { k: 'Degen', hint: 'let winners run', r: { tpPct: 400, slPct: 70, trailPct: 90, maxHoldDays: 14 } },
 ];
+const PREMIUM_ALERT_PCT = 1;
+const FUNDING_COIN_OPTS = ['SOL', 'BTC', 'ETH'] as const;
 
 const fmtX = (n: number) => `${n.toFixed(2)}×`;
 const fmtPct = (n: number) => `${(n * 100).toFixed(0)}%`;
 const fmtUsd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(n).toFixed(2)}`;
 const compact = (n: number) =>
   n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(0)}k` : `$${n.toFixed(0)}`;
+const fmtPctC = (n: number) => {
+  const a = Math.abs(n);
+  return a >= 1000 ? `${(n / 1000).toFixed(1)}k%` : `${n.toFixed(a >= 100 ? 0 : 1)}%`;
+};
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? '';
 
@@ -152,6 +160,9 @@ export default function Home() {
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [walletCopied, setWalletCopied] = useState(false);
   const walletMenuRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<'backtest' | 'lp' | 'funding'>('backtest');
+  const [stockRefs, setStockRefs] = useState<Record<string, { ticker: string; referenceUsd: number | null; asOf: string | null }>>({});
+  const stockRefKey = useRef('');
   const [exec, setExec] = useState<ExecReport | null>(null);
   const [execLoading, setExecLoading] = useState(false);
   const [drill, setDrill] = useState<TradeResult | null>(null);
@@ -250,6 +261,25 @@ export default function Home() {
     track('token_explore', { feed: tokenTab });
     return () => es.close();
   }, [tokenTab, track]);
+
+  useEffect(() => {
+    if (tokenTab !== 'stocks' || !tokens.length) return;
+    const syms = tokens.map((t) => t.symbol).filter(Boolean);
+    const key = [...new Set(syms)].sort().join(',');
+    if (key === stockRefKey.current) return;
+    stockRefKey.current = key;
+    let on = true;
+    fetch(`${API}/api/stocks/premium?symbols=${encodeURIComponent(syms.join(','))}`)
+      .then((r) => r.json())
+      .then((j) => {
+        if (!on || !j.rows) return;
+        const m: Record<string, { ticker: string; referenceUsd: number | null; asOf: string | null }> = {};
+        for (const row of j.rows) m[row.symbol] = { ticker: row.ticker, referenceUsd: row.referenceUsd, asOf: row.asOf };
+        setStockRefs(m);
+      })
+      .catch(() => {});
+    return () => { on = false; };
+  }, [tokenTab, tokens]);
 
   const runBacktest = useCallback(
     async (body: Record<string, unknown>, label: string, rulesOverride?: RuleSet) => {
@@ -469,13 +499,15 @@ export default function Home() {
           <span className="brand-tag">Honest Solana backtesting</span>
         </div>
         <div className="topbar-right">
-          <button
-            className="strat-chip"
-            onClick={() => document.getElementById('strategy')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-            title="Edit your strategy"
-          >
-            <span className="sc-dot" /> {strategySummary}
-          </button>
+          {view === 'backtest' && (
+            <button
+              className="strat-chip"
+              onClick={() => document.getElementById('strategy')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              title="Edit your strategy"
+            >
+              <span className="sc-dot" /> {strategySummary}
+            </button>
+          )}
           {wallet ? (
             <div className="wallet-wrap" ref={walletMenuRef}>
               <button className="wallet on" onClick={() => setWalletMenuOpen((o) => !o)} title="Wallet menu" aria-haspopup="menu" aria-expanded={walletMenuOpen}>
@@ -499,7 +531,14 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="workspace">
+      <nav className="views" aria-label="Tools">
+        <button className={view === 'backtest' ? 'on' : ''} onClick={() => setView('backtest')}>Backtester</button>
+        <button className={view === 'lp' ? 'on' : ''} onClick={() => setView('lp')}>LP Planner</button>
+        <button className={view === 'funding' ? 'on' : ''} onClick={() => setView('funding')}>Funding &amp; basis</button>
+      </nav>
+
+      <main className={`workspace ${view !== 'backtest' ? 'single' : ''}`}>
+        {view === 'backtest' && (
         <aside className="rail" id="strategy">
           <div className="rail-card">
             <div className="step">Step 1 · Strategy</div>
@@ -546,8 +585,10 @@ export default function Home() {
             </div>
           </div>
         </aside>
+        )}
 
         <section className="stage">
+          {view === 'backtest' && (<>
           <div className="stage-pick">
             <div className="step">Step 2 · Pick a token</div>
             <TokenSearch onPick={backtestRow} busy={loading} />
@@ -700,7 +741,7 @@ export default function Home() {
                 )}
               </>
             ) : (
-              <TokenExplorer tokens={tokens} loading={tokensLoading} onBacktest={backtestRow} busy={loading} />
+              <TokenExplorer tokens={tokens} loading={tokensLoading} onBacktest={backtestRow} busy={loading} premiums={tokenTab === 'stocks' ? stockRefs : undefined} />
             )}
           </section>
 
@@ -728,6 +769,10 @@ export default function Home() {
               <SweepHeatmap sweep={sweep} onPick={applyCell} />
             </section>
           )}
+          </>)}
+
+          {view === 'lp' && <LpPlanner />}
+          {view === 'funding' && <FundingMonitor />}
 
           <footer className="page-foot">
             Market data by <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">Coingecko</a>.
@@ -1045,7 +1090,7 @@ function TokenSearch({ onPick, busy }: { onPick: (t: TokenRow) => void; busy: bo
   );
 }
 
-function TokenExplorer({ tokens, loading, onBacktest, busy }: { tokens: TokenRow[]; loading: boolean; onBacktest: (t: TokenRow) => void; busy: boolean }) {
+function TokenExplorer({ tokens, loading, onBacktest, busy, premiums }: { tokens: TokenRow[]; loading: boolean; onBacktest: (t: TokenRow) => void; busy: boolean; premiums?: Record<string, { ticker: string; referenceUsd: number | null }> }) {
   if (loading && tokens.length === 0) return <div className="card"><p className="muted">Loading live tokens…</p></div>;
   if (!tokens.length) return <div className="card"><p className="muted">No tokens right now. Try another feed.</p></div>;
   return (
@@ -1055,11 +1100,15 @@ function TokenExplorer({ tokens, loading, onBacktest, busy }: { tokens: TokenRow
           <thead>
             <tr>
               <th className="n">#</th><th>Coin</th><th className="n">Price</th><th>Chain</th>
-              <th className="n">1h</th><th className="n">24h</th><th className="n">24h Vol</th><th className="n">FDV</th><th className="n">Age</th><th></th>
+              <th className="n">1h</th><th className="n">24h</th><th className="n">24h Vol</th><th className="n">FDV</th><th className="n">Age</th>{premiums && <th className="n">Premium</th>}<th></th>
             </tr>
           </thead>
           <tbody>
-            {tokens.map((t, i) => (
+            {tokens.map((t, i) => {
+              const ref = premiums?.[t.symbol]?.referenceUsd ?? null;
+              const prem = ref && t.priceUsd > 0 ? ((t.priceUsd - ref) / ref) * 100 : null;
+              const wide = prem != null && Math.abs(prem) >= PREMIUM_ALERT_PCT;
+              return (
               <tr key={t.poolAddress} className="clickable" onClick={() => !busy && onBacktest(t)} title={`Backtest ${t.symbol || t.name}`}>
                 <td className="n dim">{i + 1}</td>
                 <td>
@@ -1081,13 +1130,166 @@ function TokenExplorer({ tokens, loading, onBacktest, busy }: { tokens: TokenRow
                 <td className="n">{compact(t.volume24hUsd)}</td>
                 <td className="n">{compact(t.fdvUsd)}</td>
                 <td className="n dim">{fmtAge(t.ageDays)}</td>
+                {premiums && (prem == null
+                  ? <td className="n dim" title="no reference price">-</td>
+                  : <td className={`n ${prem >= 0 ? 'good' : 'bad'}${wide ? ' alert' : ''}`} title={`${premiums[t.symbol]?.ticker} ref $${ref!.toFixed(2)}`}>{prem >= 0 ? '+' : ''}{prem.toFixed(2)}%{wide ? ' ⚠' : ''}</td>
+                )}
                 <td className="go">Backtest ›</td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
     </div>
+  );
+}
+
+function LpPlanner() {
+  const [picked, setPicked] = useState<TokenRow | null>(null);
+  const [days, setDays] = useState(30);
+  const [pools, setPools] = useState<LpPoolPlan[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const run = useCallback(async (mint: string, d: number) => {
+    setLoading(true);
+    setErr(null);
+    setPools(null);
+    try {
+      const r = await fetch(`${API}/api/lp?mint=${mint}&days=${d}`);
+      const j = await r.json();
+      if (j.error) throw new Error(j.error);
+      setPools(j.pools ?? []);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'failed');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <div>
+          <h2>LP position planner</h2>
+          <p className="dim sm">Pick a token: estimate fee income vs impermanent loss across its Raydium / Orca / Meteora pools, from real volume and price history.</p>
+        </div>
+      </div>
+      <div className="tool-controls">
+        <div className="tool-search"><TokenSearch onPick={(t) => { setPicked(t); run(t.mint, days); }} busy={loading} /></div>
+        <label className="field inline">
+          <span className="field-label">Window</span>
+          <span className="field-input"><input type="number" value={days} onChange={(e) => setDays(Math.max(1, Number(e.target.value) || 30))} /><i>days</i></span>
+        </label>
+        {picked && <button className="btn ghost sm" onClick={() => run(picked.mint, days)} disabled={loading}>{loading ? 'Estimating…' : 'Recompute'}</button>}
+      </div>
+      {err && <p className="error">Error: {err}</p>}
+      {loading && <div className="result-loading"><span className="spinner" /> Estimating fees vs impermanent loss…</div>}
+      {picked && <p className="dim sm" style={{ marginBottom: 12 }}>Comparing pools for <b>{picked.symbol}</b> over {days} days.</p>}
+      {pools && !loading && (
+        pools.length === 0 ? (
+          <p className="muted">No pools found for this token.</p>
+        ) : (
+          <div className="card tex">
+            <div className="tex-wrap">
+              <table className="tex-table">
+                <thead>
+                  <tr><th>DEX</th><th className="n">Liquidity</th><th className="n">24h Vol</th><th className="n">Fee tier</th><th className="n">Fee APR</th><th className="n">Δ price ({days}d)</th><th className="n">IL ({days}d)</th><th className="n">Net ({days}d)</th></tr>
+                </thead>
+                <tbody>
+                  {pools.map((p, i) => (
+                    <tr key={p.poolAddress + i}>
+                      <td><span className="coin-sym">{p.dex || '-'}</span></td>
+                      <td className="n">{compact(p.liquidityUsd)}</td>
+                      <td className="n">{compact(p.volume24hUsd)}</td>
+                      <td className="n dim">{p.feeRatePct}%</td>
+                      <td className="n good">{fmtPctC(p.feeAprPct)}</td>
+                      <td className={`n ${p.priceChangePct >= 0 ? 'good' : 'bad'}`}>{p.priceChangePct >= 0 ? '+' : ''}{p.priceChangePct.toFixed(1)}%</td>
+                      <td className="n bad">{p.impermanentLossPct.toFixed(2)}%</td>
+                      <td className={`n ${p.netOverWindowPct >= 0 ? 'good' : 'bad'}`}>{p.netOverWindowPct >= 0 ? '+' : ''}{fmtPctC(p.netOverWindowPct)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="foot">Fee APR = 24h fees ÷ liquidity, annualized (fee tier approximated by DEX). IL from the price ratio over the window. Net = fees earned over the window minus IL. Coingecko onchain data.</p>
+          </div>
+        )
+      )}
+      {!pools && !loading && !err && (
+        <div className="intro"><h1>Fees vs <em>impermanent loss</em>.</h1><p>Search a token to compare its LP pools: which pool actually pays you after impermanent loss, using real volume and price history.</p></div>
+      )}
+    </section>
+  );
+}
+
+function FundingMonitor() {
+  const [coin, setCoin] = useState<(typeof FUNDING_COIN_OPTS)[number]>('SOL');
+  const [rep, setRep] = useState<FundingReport | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let on = true;
+    setLoading(true);
+    setErr(null);
+    fetch(`${API}/api/funding?coin=${coin}`)
+      .then((r) => r.json())
+      .then((j) => { if (!on) return; if (j.error) setErr(j.error); else setRep(j); })
+      .catch(() => on && setErr('failed'))
+      .finally(() => on && setLoading(false));
+    return () => { on = false; };
+  }, [coin]);
+
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <div>
+          <h2>Funding and basis monitor</h2>
+          <p className="dim sm">Perpetual funding rates, open interest and basis vs spot across the venues Coingecko covers. Alerts when a venue diverges.</p>
+        </div>
+        <div className="pills">{FUNDING_COIN_OPTS.map((c) => <button key={c} className={`pill ${coin === c ? 'on' : ''}`} onClick={() => setCoin(c)}>{c}</button>)}</div>
+      </div>
+      {loading && <div className="result-loading"><span className="spinner" /> Loading derivatives…</div>}
+      {err && <p className="error">Error: {err}</p>}
+      {rep && !loading && (
+        <>
+          <div className="tiles">
+            <Tile label="Spot" value={`$${rep.spotUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`} sub={rep.coin} />
+            <Tile label="Avg funding" value={`${rep.avgFundingPct >= 0 ? '+' : ''}${rep.avgFundingPct.toFixed(4)}%`} sub="per interval" tone={rep.avgFundingPct >= 0 ? 'good' : 'bad'} />
+            <Tile label="Avg basis" value={`${rep.avgBasisPct >= 0 ? '+' : ''}${rep.avgBasisPct.toFixed(3)}%`} sub="perp vs spot" tone={rep.avgBasisPct >= 0 ? 'good' : 'bad'} />
+            <Tile label="Open interest" value={compact(rep.totalOpenInterestUsd)} sub={`${rep.rows.length} venues`} />
+          </div>
+          {rep.alerts.length > 0 && (
+            <div className="card alert-card">
+              <div className="card-title">⚠ Divergence alerts</div>
+              <div className="alerts">{rep.alerts.slice(0, 10).map((a, i) => <span key={i} className="alert-chip">{a}</span>)}</div>
+            </div>
+          )}
+          <div className="card tex">
+            <div className="tex-wrap">
+              <table className="tex-table">
+                <thead><tr><th>Venue</th><th>Symbol</th><th className="n">Price</th><th className="n">Funding</th><th className="n">Basis</th><th className="n">Open interest</th></tr></thead>
+                <tbody>
+                  {rep.rows.slice(0, 20).map((r, i) => (
+                    <tr key={r.market + r.symbol + i}>
+                      <td><span className="coin-sym">{r.market}</span></td>
+                      <td className="dim">{r.symbol}</td>
+                      <td className="n">${r.priceUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+                      <td className={`n ${r.fundingRatePct >= 0 ? 'good' : 'bad'}`}>{r.fundingRatePct >= 0 ? '+' : ''}{r.fundingRatePct.toFixed(4)}%</td>
+                      <td className={`n ${r.basisPct >= 0 ? 'good' : 'bad'}`}>{r.basisPct >= 0 ? '+' : ''}{r.basisPct.toFixed(3)}%</td>
+                      <td className="n">{compact(r.openInterestUsd)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="foot">{rep.dataSource} · {new Date(rep.generatedAt).toLocaleString()}</p>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -1444,6 +1646,18 @@ th{color:var(--text-faint);font-weight:500;font-size:12px;text-transform:upperca
 .chip.chain{border-color:var(--border-strong);color:var(--text-dim);}
 .tex-table .go{color:var(--accent);font-weight:650;white-space:nowrap;text-align:right;}
 .tex-table tr.clickable:hover .go{text-decoration:underline;}
+.views{display:flex;gap:4px;justify-content:center;padding:8px 24px;border-bottom:1px solid var(--border);background:var(--bg-elev);flex-wrap:wrap;}
+.views button{border:0;background:transparent;color:var(--text-dim);font-size:14px;font-weight:600;padding:8px 18px;border-radius:9px;cursor:pointer;transition:.15s;}
+.views button:hover{color:var(--text);}
+.views button.on{background:var(--accent-soft);color:var(--accent);}
+.workspace.single{grid-template-columns:minmax(0,1fr);}
+.tool-controls{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px;}
+.tool-search{flex:1;min-width:280px;}
+.field.inline{min-width:120px;}
+.alert-card{border-color:var(--warn);background:rgba(240,180,41,.06);}
+.alerts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}
+.alert-chip{font-size:12.5px;border:1px solid var(--warn);color:var(--warn);border-radius:999px;padding:3px 10px;font-family:var(--mono);}
+.tex-table td.alert{font-weight:700;}
 .btn.xs{padding:6px 12px;font-size:12.5px;}
 .live-dot{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--good);font-weight:650;text-transform:uppercase;letter-spacing:.05em;}
 .live-dot i{width:7px;height:7px;border-radius:50%;background:var(--good);box-shadow:0 0 8px var(--good);animation:pulse 1.6s infinite;}

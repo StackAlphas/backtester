@@ -14,7 +14,7 @@ included), and see what you could really have banked after fees, slippage, and s
 
 ## The problem
 
-Every Solana backtest lies, because the losers disappear. Dead pools, rugged tokens, and fills you
+Most Solana backtest lies, because the losers disappear. Dead pools, rugged tokens, and fills you
 couldn't actually have made vanish from history, so backtests brag about 3×/5× that were never real.
 
 ## What it does
@@ -32,6 +32,9 @@ couldn't actually have made vanish from history, so backtests brag about 3×/5×
 - **Wallet execution-quality report:** connect a Solana wallet (sign-in with Solana) and analyze
   your own recent swaps vs the market price at each fill: the hidden cost of slippage.
 - **Share:** OG result card, reproducible permalink, saved-run snapshots, CSV/JSON export.
+- **LP position planner:** for a token's Raydium / Orca / Meteora pools, estimate fee APR vs impermanent loss from real volume and price history, ranked by net return.
+- **Funding and basis monitor:** perpetual funding rates, open interest and basis vs spot across the venues Coingecko covers, with divergence alerts (SOL / BTC / ETH).
+- **Tokenized-asset premium tracker:** the premium/discount of xStocks on Solana vs their reference price (e.g. NVDAx vs NVDA), inline in the Stocks table with alerts.
 
 ## How Coingecko API is used
 
@@ -43,6 +46,7 @@ Coingecko is the data engine: every number comes from it, live, server-side. End
 - `/onchain/networks/solana/pools/{pool}/ohlcv/{hour|minute}`: price path **including dead pools**; minute candles for honest intrabar fills
 - `/onchain/networks/solana/pools/{pool}/trades`: sell-side liquidity
 - `/onchain/networks/solana/wallets/{address}/trades`: the execution-quality report
+- `/derivatives` + `/simple/price`: perpetual funding, open interest and basis vs spot (funding & basis monitor)
 
 **Why it's core:** a survivorship-bias-free backtest is impossible without a source that retains
 OHLCV for pools that have since died. Free sources drop them; Coingecko keeps them.
