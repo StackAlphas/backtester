@@ -164,9 +164,8 @@ export default function Home() {
   const [view, setView] = useState<'backtest' | 'lp' | 'funding'>('backtest');
   const [stockRefs, setStockRefs] = useState<Record<string, { ticker: string; referenceUsd: number | null; asOf: string | null }>>({});
   const stockRefKey = useRef('');
-  const [buy, setBuy] = useState<{ mint: string; symbol: string } | null>(null);
+  const [modal, setModal] = useState<'none' | 'result' | 'buy' | 'receive' | 'drill'>('none');
   const [solBalance, setSolBalance] = useState<number | null>(null);
-  const [receive, setReceive] = useState(false);
   const [exec, setExec] = useState<ExecReport | null>(null);
   const [execLoading, setExecLoading] = useState(false);
   const [drill, setDrill] = useState<TradeResult | null>(null);
@@ -304,8 +303,7 @@ export default function Home() {
         if (j.error) throw new Error(j.error);
         setReport(j);
         track('backtest_run', { universe: (body.universe as { kind?: string } | undefined)?.kind ?? 'snapshot', tp: useRules.tpPct, sl: useRules.slPct });
-        if (typeof document !== 'undefined')
-          setTimeout(() => document.getElementById('report')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+        setModal('result');
       } catch (e) {
         setErr(e instanceof Error ? e.message : 'failed');
       } finally {
@@ -549,7 +547,7 @@ export default function Home() {
                     <span className="wm-bal">{solBalance != null ? `${solBalance.toFixed(4)} SOL` : '…'}</span>
                   </div>
                   <button role="menuitem" onClick={() => { navigator.clipboard?.writeText(wallet); setWalletCopied(true); setTimeout(() => setWalletCopied(false), 1200); }}>{walletCopied ? 'Copied ✓' : 'Copy address'}</button>
-                  <button role="menuitem" onClick={() => { setWalletMenuOpen(false); setReceive(true); }}>Receive tokens</button>
+                  <button role="menuitem" onClick={() => { setWalletMenuOpen(false); setModal('receive'); }}>Receive tokens</button>
                   <a role="menuitem" href={`https://solscan.io/account/${wallet}`} target="_blank" rel="noreferrer" onClick={() => setWalletMenuOpen(false)}>View on Solscan ↗</a>
                   <button role="menuitem" className="danger" onClick={() => { setWalletMenuOpen(false); disconnectWallet(); }}>Disconnect</button>
                 </div>
@@ -635,16 +633,25 @@ export default function Home() {
             <div className="result-loading"><span className="spinner" /> Replaying real pool history with honest fees &amp; slippage…</div>
           )}
 
-          {!loading && report && (
-            <section className="panel result" id="report">
-              <div className="panel-head">
+          {report && modal === 'none' && !loading && (
+            <button className="result-bar" onClick={() => setModal('result')}>
+              <span className="rb-left"><span className="step accent">Result</span> <b>{reportLabel}</b></span>
+              <span className="rb-right">Reality {realityScore}/100 · realized {fmtX(report.meanRealizedMultiple)} · open →</span>
+            </button>
+          )}
+
+          {modal === 'result' && report && (
+            <div className="modal-bg" onClick={() => setModal('none')}>
+              <div className="modal result-modal" onClick={(e) => e.stopPropagation()}>
+                <button className="modal-close" onClick={() => setModal('none')}>✕</button>
+                <div className="panel-head">
                 <div>
                   <div className="step accent">Step 3 · Result</div>
                   <h2>{reportLabel}</h2>
                   <p className="dim sm">TP {report.ruleSet.tpPct}% · SL {report.ruleSet.slPct}% · trail {report.ruleSet.trailPct}% · {report.ruleSet.maxHoldDays}d hold · ${report.ruleSet.tradeUsd}/trade</p>
                 </div>
                 <div className="actions">
-                  {buyTarget && <button className="btn primary sm" onClick={() => setBuy(buyTarget)}>Buy {buyTarget.symbol}</button>}
+                  {buyTarget && <button className="btn primary sm" onClick={() => setModal('buy')}>Buy {buyTarget.symbol}</button>}
                   <button className="btn ghost sm" onClick={shareCard}>Share card</button>
                   <button className="btn ghost sm" onClick={saveSnapshot}>{saved ? 'Saved ✓' : 'Save snapshot'}</button>
                   <button className="btn ghost sm" onClick={copyLink}>{copied ? 'Copied ✓' : 'Copy link'}</button>
@@ -706,14 +713,15 @@ export default function Home() {
               <div className="card">
                 <div className="card-title">Trades · {report.resolved} resolved · {report.skippedNoData} no data</div>
                 <p className="dim">Entry at first candle; intrabar ties resolve stop-first; exit depth capped by real traded volume; unsellable ⇒ ~0 recovered. Click a row to replay the trade.</p>
-                <TradeTable trades={report.trades} onSelect={setDrill} />
+                <TradeTable trades={report.trades} onSelect={(t) => { setDrill(t); setModal('drill'); }} />
               </div>
 
               <p className="foot">
                 {report.universe.calls} calls from {report.universe.totalCandidatesLogged.toLocaleString()} candidates ·{' '}
                 {report.dataSource} · {new Date(report.generatedAt).toLocaleString()}
               </p>
-            </section>
+              </div>
+            </div>
           )}
 
           {!loading && !report && (
@@ -816,9 +824,9 @@ export default function Home() {
         </section>
       </main>
 
-      {drill && report && <TradeDrill trade={drill} ruleSet={report.ruleSet} onClose={() => setDrill(null)} />}
-      {buy && <BuyModal mint={buy.mint} symbol={buy.symbol} wallet={wallet} onConnect={connectWallet} walletBusy={walletBusy} onClose={() => setBuy(null)} />}
-      {receive && wallet && <ReceiveModal address={wallet} onClose={() => setReceive(false)} />}
+      {modal === 'drill' && drill && report && <TradeDrill trade={drill} ruleSet={report.ruleSet} onClose={() => { setDrill(null); setModal('result'); }} />}
+      {modal === 'buy' && buyTarget && <BuyModal mint={buyTarget.mint} symbol={buyTarget.symbol} wallet={wallet} onConnect={connectWallet} walletBusy={walletBusy} onClose={() => setModal('result')} />}
+      {modal === 'receive' && wallet && <ReceiveModal address={wallet} onClose={() => setModal('none')} />}
       {consent === null && <ConsentBanner onAccept={acceptConsent} onDecline={declineConsent} />}
     </div>
   );
@@ -1833,6 +1841,13 @@ tr.clickable:hover td{background:var(--bg-elev2);}
 .buy-actions{display:flex;gap:10px;margin-top:16px;justify-content:flex-end;flex-wrap:wrap;}
 .buy-done{text-align:center;padding:10px 0 6px;display:flex;flex-direction:column;align-items:center;gap:12px;}
 .buy-check{width:52px;height:52px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-size:26px;font-weight:800;}
+.result-modal{max-width:920px;max-height:90vh;overflow-y:auto;}
+.result-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;background:radial-gradient(420px 120px at 50% -30%,rgba(139,242,77,.07),transparent 70%),var(--bg-elev);border:1px solid var(--border-strong);border-radius:var(--r-lg);padding:14px 18px;cursor:pointer;color:var(--text);transition:.15s;}
+.result-bar:hover{border-color:var(--accent);}
+.rb-left{display:flex;align-items:center;gap:10px;font-size:14.5px;min-width:0;}
+.rb-left b{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rb-right{font-size:13px;color:var(--text-dim);font-variant-numeric:tabular-nums;white-space:nowrap;}
+@media(max-width:560px){.rb-right{display:none;}}
 .consent{position:fixed;left:16px;right:16px;bottom:16px;z-index:60;margin:0 auto;max-width:720px;display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--bg-elev);border:1px solid var(--border-strong);border-radius:14px;padding:14px 18px;box-shadow:0 10px 40px rgba(0,0,0,.5);}
 .consent-text{font-size:13px;color:var(--text-dim);line-height:1.5;flex:1;min-width:260px;}
 .consent-text b{color:var(--text);}

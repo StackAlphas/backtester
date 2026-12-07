@@ -47,3 +47,5 @@ next-env.d.ts
 .data/
 backtest-investigation.csv
 investigate.out.txt
+*.out.txt
+/shots
