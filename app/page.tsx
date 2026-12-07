@@ -363,6 +363,15 @@ export default function Home() {
   const connectWallet = async () => {
     const provider = (window as unknown as { solana?: any }).solana;
     if (!provider) {
+      // Mobile browsers don't inject a wallet provider; wallets only expose one inside their own
+      // in-app browser. Deeplink into Phantom's in-app browser on this URL, where connect works.
+      const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (isMobile) {
+        const url = encodeURIComponent(window.location.href);
+        const ref = encodeURIComponent(window.location.origin);
+        window.location.href = `https://phantom.app/ul/browse/${url}?ref=${ref}`;
+        return;
+      }
       setErr('No Solana wallet detected. Install Phantom or Backpack.');
       return;
     }
