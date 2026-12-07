@@ -1,7 +1,7 @@
 import { coingecko, type TokenFeed } from '../coingecko/onchain';
 import { runBacktest } from '../backtest/universe';
 import { buildSource } from '../backtest/request';
-import { mergeRuleSet } from '../ruleset';
+import { mergeRuleSet, SCREEN_RULES } from '../ruleset';
 
 // The "Balanced" moderate strategy we screen with, over a recent window.
 const STRATEGY = { tpPct: 100, slPct: 25, trailPct: 40, maxHoldDays: 14 };
@@ -46,18 +46,7 @@ export async function screenBacktested(force = false): Promise<BacktestScreen> {
   }
   const items = [...seen.entries()].slice(0, 36).map(([mint, symbol]) => ({ mint, symbol }));
 
-  // Exit rules = the moderate strategy; entry filters opened so every candidate is actually simulated
-  // (we judge on the honest backtest result, not on pre-filters).
-  const rules = mergeRuleSet({
-    ...STRATEGY,
-    tradeUsd: 50,
-    minLiquidityUsd: 0,
-    minVolume24hUsd: 0,
-    minHolders: 0,
-    maxTop10Pct: 100,
-    minAgeMinutes: 0,
-    maxAgeHours: 1e9,
-  });
+  const rules = mergeRuleSet(SCREEN_RULES);
 
   const report = await runBacktest({ rules, source: buildSource({ kind: 'token-list', items }), limit: items.length, concurrency: 6 });
 

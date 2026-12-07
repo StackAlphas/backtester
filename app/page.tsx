@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_RULESET } from '@/lib/ruleset';
+import { DEFAULT_RULESET, SCREEN_RULES, mergeRuleSet } from '@/lib/ruleset';
 import type { BacktestReport, RuleSet, TradeResult } from '@/lib/backtest/types';
 import type { LpPoolPlan } from '@/lib/lp/planner';
 import type { FundingReport } from '@/lib/derivatives/funding';
@@ -342,7 +342,8 @@ export default function Home() {
   const backtestPassed = (p: PassedToken) =>
     runBacktest(
       { universe: { kind: 'token-list', items: [{ mint: p.mint, pool: p.poolAddress, symbol: p.symbol }] } },
-      `${p.symbol} · live`
+      `${p.symbol} · live`,
+      mergeRuleSet(SCREEN_RULES)
     );
 
   const runDemo = () => runBacktest({ universe: { kind: 'snapshot' }, limit: 24 }, 'Demo universe · bias-free recorded calls');
