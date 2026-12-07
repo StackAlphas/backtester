@@ -467,7 +467,10 @@ export default function Home() {
             <span className="sc-dot" /> {strategySummary}
           </button>
           {wallet ? (
-            <button className="wallet on" onClick={disconnectWallet} title="Disconnect wallet"><i /> {shortAddr(wallet)}</button>
+            <span className="wallet on" title="Wallet connected">
+              <i /> {shortAddr(wallet)}
+              <button className="wallet-x" onClick={disconnectWallet} title="Disconnect wallet" aria-label="Disconnect wallet">✕</button>
+            </span>
           ) : (
             <button className="wallet" onClick={connectWallet} disabled={walletBusy}>{walletBusy ? 'Connecting…' : 'Connect wallet'}</button>
           )}
@@ -1226,7 +1229,9 @@ background:var(--accent);box-shadow:0 3px 14px rgba(139,242,77,.3);}
 .sc-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);flex:0 0 auto;}
 .wallet{display:inline-flex;align-items:center;gap:7px;background:var(--bg-elev);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:8px 15px;font-size:13px;font-weight:550;cursor:pointer;transition:.15s;font-family:var(--mono);}
 .wallet:hover{border-color:var(--accent);}
-.wallet.on{border-color:var(--accent);color:var(--accent);}
+.wallet.on{border-color:var(--accent);color:var(--accent);cursor:default;}
+.wallet-x{border:0;background:transparent;color:var(--text-faint);cursor:pointer;font-size:11px;line-height:1;padding:3px 5px;margin-left:2px;border-radius:6px;transition:.15s;}
+.wallet-x:hover{color:var(--bad);background:var(--bg-elev2);}
 .wallet i{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);}
 .wallet:disabled{opacity:.6;cursor:default;}
 .seg{display:flex;background:var(--bg-elev);border:1px solid var(--border);border-radius:999px;padding:3px;}
