@@ -149,6 +149,9 @@ export default function Home() {
 
   const [wallet, setWallet] = useState<string | null>(null);
   const [walletBusy, setWalletBusy] = useState(false);
+  const [walletMenuOpen, setWalletMenuOpen] = useState(false);
+  const [walletCopied, setWalletCopied] = useState(false);
+  const walletMenuRef = useRef<HTMLDivElement>(null);
   const [exec, setExec] = useState<ExecReport | null>(null);
   const [execLoading, setExecLoading] = useState(false);
   const [drill, setDrill] = useState<TradeResult | null>(null);
@@ -318,6 +321,13 @@ export default function Home() {
     try { const w = localStorage.getItem('wallet'); if (w) setWallet(w); } catch {}
   }, []);
 
+  useEffect(() => {
+    if (!walletMenuOpen) return;
+    const h = (e: MouseEvent) => { if (walletMenuRef.current && !walletMenuRef.current.contains(e.target as Node)) setWalletMenuOpen(false); };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [walletMenuOpen]);
+
   const connectWallet = async () => {
     const provider = (window as unknown as { solana?: any }).solana;
     if (!provider) {
@@ -467,10 +477,18 @@ export default function Home() {
             <span className="sc-dot" /> {strategySummary}
           </button>
           {wallet ? (
-            <span className="wallet on" title="Wallet connected">
-              <i /> {shortAddr(wallet)}
-              <button className="wallet-x" onClick={disconnectWallet} title="Disconnect wallet" aria-label="Disconnect wallet">✕</button>
-            </span>
+            <div className="wallet-wrap" ref={walletMenuRef}>
+              <button className="wallet on" onClick={() => setWalletMenuOpen((o) => !o)} title="Wallet menu" aria-haspopup="menu" aria-expanded={walletMenuOpen}>
+                <i /> {shortAddr(wallet)} <span className="caret">▾</span>
+              </button>
+              {walletMenuOpen && (
+                <div className="wallet-menu" role="menu">
+                  <button role="menuitem" onClick={() => { navigator.clipboard?.writeText(wallet); setWalletCopied(true); setTimeout(() => setWalletCopied(false), 1200); }}>{walletCopied ? 'Copied ✓' : 'Copy address'}</button>
+                  <a role="menuitem" href={`https://solscan.io/account/${wallet}`} target="_blank" rel="noreferrer" onClick={() => setWalletMenuOpen(false)}>View on Solscan ↗</a>
+                  <button role="menuitem" className="danger" onClick={() => { setWalletMenuOpen(false); disconnectWallet(); }}>Disconnect</button>
+                </div>
+              )}
+            </div>
           ) : (
             <button className="wallet" onClick={connectWallet} disabled={walletBusy}>{walletBusy ? 'Connecting…' : 'Connect wallet'}</button>
           )}
@@ -1229,9 +1247,13 @@ background:var(--accent);box-shadow:0 3px 14px rgba(139,242,77,.3);}
 .sc-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);flex:0 0 auto;}
 .wallet{display:inline-flex;align-items:center;gap:7px;background:var(--bg-elev);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:8px 15px;font-size:13px;font-weight:550;cursor:pointer;transition:.15s;font-family:var(--mono);}
 .wallet:hover{border-color:var(--accent);}
-.wallet.on{border-color:var(--accent);color:var(--accent);cursor:default;}
-.wallet-x{border:0;background:transparent;color:var(--text-faint);cursor:pointer;font-size:11px;line-height:1;padding:3px 5px;margin-left:2px;border-radius:6px;transition:.15s;}
-.wallet-x:hover{color:var(--bad);background:var(--bg-elev2);}
+.wallet.on{border-color:var(--accent);color:var(--accent);}
+.wallet-wrap{position:relative;}
+.wallet .caret{font-size:9px;color:var(--text-faint);margin-left:1px;}
+.wallet-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:40;min-width:184px;background:var(--bg-elev);border:1px solid var(--border-strong);border-radius:10px;box-shadow:0 12px 36px rgba(0,0,0,.5);display:flex;flex-direction:column;padding:4px;}
+.wallet-menu button,.wallet-menu a{display:block;width:100%;text-align:left;background:transparent;border:0;color:var(--text);font-size:13px;font-family:inherit;padding:8px 10px;border-radius:7px;cursor:pointer;text-decoration:none;}
+.wallet-menu button:hover,.wallet-menu a:hover{background:var(--bg-elev2);}
+.wallet-menu .danger{color:var(--bad);}
 .wallet i{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent);}
 .wallet:disabled{opacity:.6;cursor:default;}
 .seg{display:flex;background:var(--bg-elev);border:1px solid var(--border);border-radius:999px;padding:3px;}
