@@ -19,6 +19,11 @@ couldn't actually have made vanish from history, so backtests brag about 3×/5×
 
 ## What it does
 
+- **Backtested discovery (the headline):** instead of a generic coin list, the system runs an honest
+  Balanced-strategy backtest (TP 100% / SL 25% / 14d) over the last 14 days on live tokens and
+  tokenized stocks, and surfaces only the few that would *actually* have profited after dead pools,
+  fees, slippage and sellability — each with its real realized multiple, an "N of M passed" count,
+  and a clear "what would have happened, not a prediction" label.
 - **Live top-survivor leaderboard:** scans current Solana pools and surfaces the top memecoins that
   are young enough, have 1,000+ real 24h traders, and aren't rugs (not a honeypot, no live freeze
   authority, still sellable), each with the transparent checks that qualified it.
