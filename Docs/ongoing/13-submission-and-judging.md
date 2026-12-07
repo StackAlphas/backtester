@@ -52,7 +52,7 @@ discovery loop + Solana + delight are how we also exceed the *other* five instea
 - [x] **Submission write-up** — `SUBMISSION.md` (judge-facing, ready to paste into Earn) with links placeholders.
 - [x] **Saved-run snapshots** `/r/<id>` for sharing frozen results (file-backed).
 - [x] **Public GitHub repo** — https://github.com/StackAlphas/backtester (`main`, sole-authored).
-- [x] **Live app/demo URL** — https://backtester-beta.vercel.app/ (Vercel, redeploys on push).
+- [x] **Live app/demo URL** — https://stackalpha.xyz (Vercel, redeploys on push).
 - [ ] **Demo video ≤ 3 min** (script below) — user task.
 - [ ] **Screenshots/GIFs** in README — user task (2–4).
 

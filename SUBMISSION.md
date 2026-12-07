@@ -8,7 +8,7 @@ included), and see what you could really have banked after fees, slippage, and s
 
 ## Links
 
-- **Live app:** https://backtester-beta.vercel.app/
+- **Live app:** https://stackalpha.xyz
 - **Repo:** https://github.com/StackAlphas/backtester
 - **Demo video (≤3 min):** _<add your YouTube/Loom/X link>_
 
