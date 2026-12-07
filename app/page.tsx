@@ -5,6 +5,7 @@ import { DEFAULT_RULESET } from '@/lib/ruleset';
 import type { BacktestReport, RuleSet, TradeResult } from '@/lib/backtest/types';
 import type { LpPoolPlan } from '@/lib/lp/planner';
 import type { FundingReport } from '@/lib/derivatives/funding';
+import type { SwapQuote } from '@/lib/swap/jupiter';
 
 type MaxAge = '24h' | '7d' | '2w' | '1m';
 
@@ -163,6 +164,7 @@ export default function Home() {
   const [view, setView] = useState<'backtest' | 'lp' | 'funding'>('backtest');
   const [stockRefs, setStockRefs] = useState<Record<string, { ticker: string; referenceUsd: number | null; asOf: string | null }>>({});
   const stockRefKey = useRef('');
+  const [buy, setBuy] = useState<{ mint: string; symbol: string } | null>(null);
   const [exec, setExec] = useState<ExecReport | null>(null);
   const [execLoading, setExecLoading] = useState(false);
   const [drill, setDrill] = useState<TradeResult | null>(null);
@@ -487,6 +489,11 @@ export default function Home() {
 
   const strategySummary = `TP ${rules.tpPct}% · SL ${rules.slPct}% · ${rules.maxHoldDays}d · $${rules.tradeUsd}`;
 
+  const lu = lastUniverse as { kind?: string; items?: { mint?: string }[] };
+  const buyTarget = report && lu?.kind === 'token-list' && lu.items?.[0]?.mint
+    ? { mint: lu.items[0].mint as string, symbol: report.trades?.[0]?.symbol || reportLabel.split(' ')[0] || 'token' }
+    : null;
+
   return (
     <div className={`root ${mode}`}>
       <style>{CSS}</style>
@@ -610,6 +617,7 @@ export default function Home() {
                   <p className="dim sm">TP {report.ruleSet.tpPct}% · SL {report.ruleSet.slPct}% · trail {report.ruleSet.trailPct}% · {report.ruleSet.maxHoldDays}d hold · ${report.ruleSet.tradeUsd}/trade</p>
                 </div>
                 <div className="actions">
+                  {buyTarget && <button className="btn primary sm" onClick={() => setBuy(buyTarget)}>Buy {buyTarget.symbol}</button>}
                   <button className="btn ghost sm" onClick={shareCard}>Share card</button>
                   <button className="btn ghost sm" onClick={saveSnapshot}>{saved ? 'Saved ✓' : 'Save snapshot'}</button>
                   <button className="btn ghost sm" onClick={copyLink}>{copied ? 'Copied ✓' : 'Copy link'}</button>
@@ -782,7 +790,91 @@ export default function Home() {
       </main>
 
       {drill && report && <TradeDrill trade={drill} ruleSet={report.ruleSet} onClose={() => setDrill(null)} />}
+      {buy && <BuyModal mint={buy.mint} symbol={buy.symbol} wallet={wallet} onConnect={connectWallet} walletBusy={walletBusy} onClose={() => setBuy(null)} />}
       {consent === null && <ConsentBanner onAccept={acceptConsent} onDecline={declineConsent} />}
+    </div>
+  );
+}
+
+function BuyModal({ mint, symbol, wallet, onConnect, walletBusy, onClose }: { mint: string; symbol: string; wallet: string | null; onConnect: () => void; walletBusy: boolean; onClose: () => void }) {
+  const [amount, setAmount] = useState('0.1');
+  const [slip, setSlip] = useState(100);
+  const [quote, setQuote] = useState<SwapQuote | null>(null);
+  const [state, setState] = useState<'idle' | 'quoting' | 'quoted' | 'signing' | 'done' | 'error'>('idle');
+  const [sig, setSig] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const getQuote = async () => {
+    if (!wallet) return;
+    const amt = Number(amount);
+    if (!(amt > 0)) { setErr('Enter a SOL amount'); setState('error'); return; }
+    setState('quoting'); setErr(null); setQuote(null);
+    try {
+      const r = await fetch(`${API}/api/swap`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ outputMint: mint, amountSol: amt, userPublicKey: wallet, slippageBps: slip }) });
+      const j = await r.json();
+      if (j.error) throw new Error(j.error);
+      setQuote(j); setState('quoted');
+    } catch (e) { setErr(e instanceof Error ? e.message : 'quote failed'); setState('error'); }
+  };
+
+  const confirm = async () => {
+    if (!quote || !wallet) return;
+    setState('signing'); setErr(null);
+    try {
+      const provider = (window as unknown as { solana?: { signAndSendTransaction: (tx: unknown) => Promise<{ signature?: string }> } }).solana;
+      if (!provider) throw new Error('No Solana wallet detected');
+      const buf = Uint8Array.from(atob(quote.swapTransaction), (c) => c.charCodeAt(0));
+      const { VersionedTransaction } = await import('@solana/web3.js');
+      const tx = VersionedTransaction.deserialize(buf);
+      const res = await provider.signAndSendTransaction(tx);
+      const signature = (res && typeof res === 'object' && 'signature' in res ? res.signature : res) as string;
+      setSig(String(signature));
+      setState('done');
+    } catch (e) { setErr(e instanceof Error ? e.message : 'transaction cancelled'); setState('error'); }
+  };
+
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal buy" onClick={(e) => e.stopPropagation()}>
+        <button className="modal-close" onClick={onClose}>✕</button>
+        <div className="card-title">Buy {symbol}</div>
+        <p className="dim sm">Swap SOL for {symbol} on Solana via Jupiter. You sign in your own wallet and the swap settles onchain. Not financial advice.</p>
+        {!wallet ? (
+          <button className="btn primary buy-connect" onClick={onConnect} disabled={walletBusy}>{walletBusy ? 'Connecting…' : 'Connect wallet to buy'}</button>
+        ) : state === 'done' ? (
+          <div className="buy-done">
+            <div className="buy-check">✓</div>
+            <p>Swap submitted to Solana.</p>
+            <a className="btn primary sm" href={`https://solscan.io/tx/${sig}`} target="_blank" rel="noreferrer">View transaction ↗</a>
+          </div>
+        ) : (
+          <>
+            <div className="buy-fields">
+              <label className="field"><span className="field-label">You pay</span><span className="field-input"><input type="number" value={amount} step="0.05" min="0" onChange={(e) => setAmount(e.target.value)} /><i>SOL</i></span></label>
+              <label className="field"><span className="field-label">Max slippage</span><span className="field-input"><input type="number" value={slip / 100} step="0.5" min="0.1" onChange={(e) => setSlip(Math.max(10, Math.round((Number(e.target.value) || 1) * 100)))} /><i>%</i></span></label>
+            </div>
+            {quote && (
+              <div className="card buy-quote">
+                <div className="bq-row"><span>You receive</span><b>~{quote.outAmount.toLocaleString(undefined, { maximumFractionDigits: 4 })} {symbol}</b></div>
+                <div className="bq-row"><span>Minimum received</span><b>{quote.minOutAmount.toLocaleString(undefined, { maximumFractionDigits: 4 })} {symbol}</b></div>
+                <div className="bq-row"><span>Price impact</span><b className={quote.priceImpactPct * 100 >= 1 ? 'bad' : 'good'}>{(quote.priceImpactPct * 100).toFixed(2)}%</b></div>
+                {quote.routeLabels.length > 0 && <div className="bq-row"><span>Route</span><b>{quote.routeLabels.join(' → ')}</b></div>}
+              </div>
+            )}
+            {err && <p className="error">Error: {err}</p>}
+            <div className="buy-actions">
+              {!quote ? (
+                <button className="btn primary" onClick={getQuote} disabled={state === 'quoting'}>{state === 'quoting' ? 'Getting quote…' : 'Get quote'}</button>
+              ) : (
+                <>
+                  <button className="btn ghost sm" onClick={getQuote} disabled={state === 'signing' || state === 'quoting'}>Refresh</button>
+                  <button className="btn primary" onClick={confirm} disabled={state === 'signing'}>{state === 'signing' ? 'Confirm in wallet…' : `Buy ${symbol}`}</button>
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -1441,7 +1533,8 @@ padding:11px 24px;border-bottom:1px solid var(--border);background:rgba(10,11,10
 .brand{display:flex;align-items:center;gap:10px;}
 .logo{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-size:18px;color:var(--accent-ink);font-weight:800;
 background:var(--accent);box-shadow:0 3px 14px rgba(139,242,77,.3);}
-.brand-name{font-weight:650;font-size:16px;}
+.brand-name{font-weight:650;font-size:16px;white-space:nowrap;}
+.brand{flex-shrink:0;}
 .brand-tag{font-size:13px;color:var(--text-dim);padding-left:11px;border-left:1px solid var(--border);}
 .topbar-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;}
 .strat-chip{display:inline-flex;align-items:center;gap:8px;background:var(--bg-elev);border:1px solid var(--border);color:var(--text-dim);border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:550;cursor:pointer;font-family:var(--mono);transition:.15s;}
@@ -1666,6 +1759,16 @@ tr.clickable:hover td{background:var(--bg-elev2);}
 .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.62);backdrop-filter:blur(3px);z-index:50;display:grid;place-items:center;padding:20px;}
 .modal{background:var(--bg-elev);border:1px solid var(--border-strong);border-radius:var(--r-lg);max-width:720px;width:100%;padding:22px;position:relative;}
 .modal-close{position:absolute;top:14px;right:14px;background:var(--bg-elev2);border:1px solid var(--border);color:var(--text-dim);border-radius:8px;width:30px;height:30px;cursor:pointer;}
+.modal.buy{max-width:430px;}
+.buy-connect{width:100%;margin-top:16px;}
+.buy-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px;}
+.buy-quote{margin-top:14px;padding:14px 16px;}
+.bq-row{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px;padding:5px 0;}
+.bq-row span{color:var(--text-dim);}
+.bq-row b{font-variant-numeric:tabular-nums;text-align:right;}
+.buy-actions{display:flex;gap:10px;margin-top:16px;justify-content:flex-end;flex-wrap:wrap;}
+.buy-done{text-align:center;padding:10px 0 6px;display:flex;flex-direction:column;align-items:center;gap:12px;}
+.buy-check{width:52px;height:52px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-size:26px;font-weight:800;}
 .consent{position:fixed;left:16px;right:16px;bottom:16px;z-index:60;margin:0 auto;max-width:720px;display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--bg-elev);border:1px solid var(--border-strong);border-radius:14px;padding:14px 18px;box-shadow:0 10px 40px rgba(0,0,0,.5);}
 .consent-text{font-size:13px;color:var(--text-dim);line-height:1.5;flex:1;min-width:260px;}
 .consent-text b{color:var(--text);}

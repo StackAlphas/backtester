@@ -361,6 +361,16 @@ export class CoingeckoOnchain {
     };
   }
 
+  async tokenDecimals(mint: string): Promise<number> {
+    try {
+      const j = await this.getJson(`/onchain/networks/${NETWORK}/tokens/${mint}`, { ttlMs: TTL.token });
+      const d = Number(j?.data?.attributes?.decimals);
+      return Number.isFinite(d) ? d : 0;
+    } catch {
+      return 0;
+    }
+  }
+
   // Non-onchain Coingecko Pro endpoints (same base + key) for the derivatives/spot tools.
   async derivatives(): Promise<any[]> {
     const j = await this.getJson('/derivatives', { ttlMs: 30_000 });

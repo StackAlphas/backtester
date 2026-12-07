@@ -35,6 +35,7 @@ couldn't actually have made vanish from history, so backtests brag about 3×/5×
 - **LP position planner:** for a token's Raydium / Orca / Meteora pools, estimate fee APR vs impermanent loss from real volume and price history, ranked by net return.
 - **Funding and basis monitor:** perpetual funding rates, open interest and basis vs spot across the venues Coingecko covers, with divergence alerts (SOL / BTC / ETH).
 - **Tokenized-asset premium tracker:** the premium/discount of xStocks on Solana vs their reference price (e.g. NVDAx vs NVDA), inline in the Stocks table with alerts.
+- **Buy any token onchain:** found a token you like? Connect your wallet, review the Jupiter quote (expected amount, minimum received, price impact, route), then sign. The swap settles on Solana; you get a transaction link.
 
 ## How Coingecko API is used
 
@@ -56,7 +57,10 @@ OHLCV for pools that have since died. Free sources drop them; Coingecko keeps th
 All market data is Solana onchain (network `solana`): DEX pools, trades, OHLCV, token security and
 holder data across Solana launchpads and DEXes. Beyond data, the user **connects a Solana wallet and
 signs a message to sign in** (verified server-side with Ed25519), unlocking the **wallet
-execution-quality report** over their own onchain swaps.
+execution-quality report** over their own onchain swaps. They can also **buy any token directly**:
+the app builds a Jupiter swap, the user **signs and sends the transaction** from their wallet, and it
+**settles onchain** (they pay in SOL). So the project uses Solana onchain data, wallet sign-in, and a
+real signed, paid, onchain transaction.
 
 ## Built during the hackathon (from 1 Dec 2026)
 
