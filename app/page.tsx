@@ -6,6 +6,7 @@ import type { BacktestReport, RuleSet, TradeResult } from '@/lib/backtest/types'
 import type { LpPoolPlan } from '@/lib/lp/planner';
 import type { FundingReport } from '@/lib/derivatives/funding';
 import type { SwapQuote } from '@/lib/swap/jupiter';
+import type { BacktestScreen, PassedToken } from '@/lib/discovery/backtest-screen';
 
 type MaxAge = '24h' | '7d' | '2w' | '1m';
 
@@ -66,8 +67,9 @@ const ENTRY_FIELDS: { key: keyof RuleSet; label: string; hint: string }[] = [
   { key: 'maxAgeHours', label: 'Max age', hint: 'h' },
 ];
 const AGES: MaxAge[] = ['24h', '7d', '2w', '1m'];
-type TokenTab = 'survivors' | TokenFeed;
+type TokenTab = 'passed' | 'survivors' | TokenFeed;
 const TOKEN_TABS: { k: TokenTab; label: string }[] = [
+  { k: 'passed', label: 'Backtested ✓' },
   { k: 'survivors', label: 'Survivors' },
   { k: 'trending', label: 'Trending' },
   { k: 'new', label: 'New' },
@@ -140,7 +142,9 @@ export default function Home() {
   const [discoErr, setDiscoErr] = useState<string | null>(null);
 
   const [tokens, setTokens] = useState<TokenRow[]>([]);
-  const [tokenTab, setTokenTab] = useState<TokenTab>('trending');
+  const [tokenTab, setTokenTab] = useState<TokenTab>('passed');
+  const [passed, setPassed] = useState<BacktestScreen | null>(null);
+  const [passedLoading, setPassedLoading] = useState(false);
   const [tokensLoading, setTokensLoading] = useState(false);
   const [tokenLive, setTokenLive] = useState(false);
 
@@ -250,7 +254,7 @@ export default function Home() {
   useEffect(() => { loadDiscovery(maxAge); }, [maxAge, loadDiscovery]);
 
   useEffect(() => {
-    if (tokenTab === 'survivors') return;
+    if (tokenTab === 'survivors' || tokenTab === 'passed') return;
     setTokensLoading(true);
     setTokenLive(false);
     const es = new EventSource(`/api/tokens/stream?feed=${tokenTab}`);
@@ -264,6 +268,16 @@ export default function Home() {
     track('token_explore', { feed: tokenTab });
     return () => es.close();
   }, [tokenTab, track]);
+
+  useEffect(() => {
+    if (tokenTab !== 'passed' || passed) return;
+    setPassedLoading(true);
+    fetch(`${API}/api/screen`)
+      .then((r) => r.json())
+      .then((j) => { if (!j.error) setPassed(j); })
+      .catch(() => {})
+      .finally(() => setPassedLoading(false));
+  }, [tokenTab, passed]);
 
   useEffect(() => {
     if (tokenTab !== 'stocks' || !tokens.length) return;
@@ -323,6 +337,12 @@ export default function Home() {
     runBacktest(
       { universe: { kind: 'token-list', items: [{ mint: t.mint, pool: t.poolAddress, symbol: t.symbol }] } },
       `${t.symbol} · live`
+    );
+
+  const backtestPassed = (p: PassedToken) =>
+    runBacktest(
+      { universe: { kind: 'token-list', items: [{ mint: p.mint, pool: p.poolAddress, symbol: p.symbol }] } },
+      `${p.symbol} · live`
     );
 
   const runDemo = () => runBacktest({ universe: { kind: 'snapshot' }, limit: 24 }, 'Demo universe · bias-free recorded calls');
@@ -741,7 +761,9 @@ export default function Home() {
               <div>
                 <h2>Browse tokens {tokenTab !== 'survivors' && tokenLive && <span className="live-dot"><i /> live</span>}</h2>
                 <p className="dim sm">
-                  {tokenTab === 'survivors'
+                  {tokenTab === 'passed'
+                    ? 'Tokens a moderate strategy would have profited on, surfaced by honest backtest — not a generic list.'
+                    : tokenTab === 'survivors'
                     ? 'Live memecoins that actually survived (1,000+ 24h traders, not a rug). Pick any to backtest.'
                     : tokenTab === 'stocks'
                     ? 'Tokenized stocks (xStocks) on Solana. Backtest equities like any token.'
@@ -755,7 +777,24 @@ export default function Home() {
               </div>
             </div>
 
-            {tokenTab === 'survivors' ? (
+            {tokenTab === 'passed' ? (
+              <>
+                <p className="dim scan-line">Backtested with the <b>Balanced</b> strategy (TP 100% / SL 25% / 14d) over the last 14 days on real pool history — dead pools, fees and slippage included. This is what <b>would</b> have happened, not a prediction.{passed ? ` ${passed.passed.length} of ${passed.scanned} passed.` : ''}</p>
+                {passedLoading && !passed && <div className="result-loading"><span className="spinner" /> Backtesting live tokens with the Balanced strategy…</div>}
+                {passed && passed.passed.length === 0 && <div className="empty">Nothing cleared the Balanced backtest right now. Most tokens lose after real costs — that scarcity is the honest signal. Check back soon.</div>}
+                {passed && passed.passed.length > 0 && (
+                  <div className="cards">
+                    {passed.passed.map((p) => (
+                      <button key={p.mint} className="card passed-card" onClick={() => backtestPassed(p)} disabled={loading}>
+                        <div className="pc-top"><span className="pc-sym">{p.symbol}</span><span className="pc-mult good">{p.realizedMultiple.toFixed(2)}×</span></div>
+                        <div className="pc-sub">realized over 14d · paper {p.paperPeakMultiple.toFixed(2)}× · {p.exitReason.replace('_', ' ')}</div>
+                        <div className="pc-cta">Backtest in full →</div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : tokenTab === 'survivors' ? (
               <>
                 <div className="pills ages">
                   {AGES.map((a) => (
@@ -1848,6 +1887,14 @@ tr.clickable:hover td{background:var(--bg-elev2);}
 .rb-left b{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .rb-right{font-size:13px;color:var(--text-dim);font-variant-numeric:tabular-nums;white-space:nowrap;}
 @media(max-width:560px){.rb-right{display:none;}}
+.passed-card{font:inherit;color:var(--text);width:100%;display:flex;flex-direction:column;gap:7px;text-align:left;cursor:pointer;}
+.passed-card:hover{border-color:var(--accent);transform:translateY(-2px);}
+.passed-card:disabled{opacity:.6;cursor:default;transform:none;}
+.pc-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
+.pc-sym{font-weight:680;font-size:19px;}
+.pc-mult{font-family:var(--mono);font-weight:700;font-size:20px;}
+.pc-sub{font-size:13px;color:var(--text-dim);font-variant-numeric:tabular-nums;}
+.pc-cta{font-size:13px;color:var(--accent);font-weight:600;margin-top:2px;}
 .consent{position:fixed;left:16px;right:16px;bottom:16px;z-index:60;margin:0 auto;max-width:720px;display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--bg-elev);border:1px solid var(--border-strong);border-radius:14px;padding:14px 18px;box-shadow:0 10px 40px rgba(0,0,0,.5);}
 .consent-text{font-size:13px;color:var(--text-dim);line-height:1.5;flex:1;min-width:260px;}
 .consent-text b{color:var(--text);}
