@@ -10,7 +10,7 @@ included), and see what you could really have banked after fees, slippage, and s
 
 - **Live app:** https://stackalpha.xyz
 - **Repo:** https://github.com/StackAlphas/backtester
-- **Demo video (≤3 min):** _<add your YouTube/Loom/X link>_
+- **Demo video (≤3 min):** https://youtu.be/wor0-zn_QyU
 
 ## The problem
 

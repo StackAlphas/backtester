@@ -53,8 +53,8 @@ discovery loop + Solana + delight are how we also exceed the *other* five instea
 - [x] **Saved-run snapshots** `/r/<id>` for sharing frozen results (file-backed).
 - [x] **Public GitHub repo** — https://github.com/StackAlphas/backtester (`main`, sole-authored).
 - [x] **Live app/demo URL** — https://stackalpha.xyz (Vercel, redeploys on push).
-- [ ] **Demo video ≤ 3 min** (script below) — user task.
-- [ ] **Screenshots/GIFs** in README — user task (2–4).
+- [x] **Demo video ≤ 3 min** — https://youtu.be/wor0-zn_QyU
+- [x] **Screenshots** in README — 6 clean captures in `screenshots/` (discovery, Reality Check, buy, funding, LP, mobile).
 
 ## Demo video script (3 minutes)
 

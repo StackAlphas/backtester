@@ -11,8 +11,19 @@ could *actually* have banked.
 
 > Built for the **Long Tail: Trading & Financial Markets** track (Coingecko × Superteam, Solana, Dec 2026).
 
-![Dashboard](docs/screenshot-dashboard.png)
-![Reality Check](docs/screenshot-reality-check.png)
+**Live:** [stackalpha.xyz](https://stackalpha.xyz) · **Demo video:** [youtu.be/wor0-zn_QyU](https://youtu.be/wor0-zn_QyU)
+
+### Backtested discovery: tokens an honest backtest would actually have profited on (not a generic list)
+![Backtested discovery](screenshots/01-backtested-discovery.png)
+
+### The Reality Check + Reality Score: paper gains vs. what you could actually have banked
+![Reality Check](screenshots/02-reality-check.png)
+
+| Buy any token onchain | Funding & basis monitor | LP position planner |
+|:---:|:---:|:---:|
+| ![Buy onchain](screenshots/03-buy-onchain.png) | ![Funding & basis](screenshots/04-funding-basis.png) | ![LP planner](screenshots/05-lp-planner.png) |
+
+<img src="screenshots/06-mobile.png" alt="Mobile" width="300" />
 
 ---
 
