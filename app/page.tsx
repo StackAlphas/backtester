@@ -865,7 +865,7 @@ export default function Home() {
       </main>
 
       {modal === 'drill' && drill && report && <TradeDrill trade={drill} ruleSet={report.ruleSet} onClose={() => { setDrill(null); setModal('result'); }} />}
-      {modal === 'buy' && buyTarget && <BuyModal mint={buyTarget.mint} symbol={buyTarget.symbol} wallet={wallet} onConnect={connectWallet} walletBusy={walletBusy} onClose={() => setModal('result')} />}
+      {modal === 'buy' && buyTarget && <BuyModal mint={buyTarget.mint} symbol={buyTarget.symbol} wallet={wallet} solBalance={solBalance} onConnect={connectWallet} walletBusy={walletBusy} onClose={() => setModal('result')} />}
       {modal === 'receive' && wallet && <ReceiveModal address={wallet} onClose={() => setModal('none')} />}
       {consent === null && <ConsentBanner onAccept={acceptConsent} onDecline={declineConsent} />}
     </div>
@@ -900,13 +900,17 @@ function ReceiveModal({ address, onClose }: { address: string; onClose: () => vo
   );
 }
 
-function BuyModal({ mint, symbol, wallet, onConnect, walletBusy, onClose }: { mint: string; symbol: string; wallet: string | null; onConnect: () => void; walletBusy: boolean; onClose: () => void }) {
+function BuyModal({ mint, symbol, wallet, solBalance, onConnect, walletBusy, onClose }: { mint: string; symbol: string; wallet: string | null; solBalance: number | null; onConnect: () => void; walletBusy: boolean; onClose: () => void }) {
   const [amount, setAmount] = useState('0.1');
   const [slip, setSlip] = useState(100);
   const [quote, setQuote] = useState<SwapQuote | null>(null);
-  const [state, setState] = useState<'idle' | 'quoting' | 'quoted' | 'signing' | 'done' | 'error'>('idle');
+  const [state, setState] = useState<'idle' | 'quoting' | 'quoted' | 'signing' | 'confirming' | 'done' | 'error'>('idle');
   const [sig, setSig] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+
+  const amt = Number(amount);
+  const needed = amt + 0.01;
+  const insufficient = solBalance != null && amt > 0 && solBalance < needed;
 
   const getQuote = async () => {
     if (!wallet) return;
@@ -923,18 +927,31 @@ function BuyModal({ mint, symbol, wallet, onConnect, walletBusy, onClose }: { mi
 
   const confirm = async () => {
     if (!quote || !wallet) return;
-    setState('signing'); setErr(null);
+    setErr(null);
     try {
-      const provider = (window as unknown as { solana?: { signAndSendTransaction: (tx: unknown) => Promise<{ signature?: string }> } }).solana;
+      // Re-fetch a fresh swap tx so its blockhash is current when signed (a stale one silently drops).
+      setState('signing');
+      const sr = await fetch(`${API}/api/swap`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ outputMint: mint, amountSol: amt, userPublicKey: wallet, slippageBps: slip }) });
+      const fresh = await sr.json();
+      if (fresh.error) throw new Error(fresh.error);
+      const provider = (window as unknown as { solana?: { signAndSendTransaction: (tx: unknown) => Promise<{ signature?: string } | string> } }).solana;
       if (!provider) throw new Error('No Solana wallet detected');
-      const buf = Uint8Array.from(atob(quote.swapTransaction), (c) => c.charCodeAt(0));
+      const buf = Uint8Array.from(atob(fresh.swapTransaction), (c) => c.charCodeAt(0));
       const { VersionedTransaction } = await import('@solana/web3.js');
       const tx = VersionedTransaction.deserialize(buf);
       const res = await provider.signAndSendTransaction(tx);
-      const signature = (res && typeof res === 'object' && 'signature' in res ? res.signature : res) as string;
-      setSig(String(signature));
-      setState('done');
-    } catch (e) { setErr(e instanceof Error ? e.message : 'transaction cancelled'); setState('error'); }
+      const signature = String((res && typeof res === 'object' && 'signature' in res ? res.signature : res) ?? '');
+      if (!signature) throw new Error('wallet did not return a transaction signature');
+      setSig(signature);
+      // Don't claim success until the chain confirms it actually landed.
+      setState('confirming');
+      const c = await fetch(`${API}/api/wallet/confirm?sig=${signature}`).then((r) => r.json());
+      if (c.success) setState('done');
+      else throw new Error(c.err ? `Swap failed onchain: ${c.err}` : 'The swap did not confirm — it likely ran out of SOL or expired. Nothing was charged; fund your wallet and try again.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'transaction cancelled');
+      setState('error');
+    }
   };
 
   return (
@@ -948,7 +965,7 @@ function BuyModal({ mint, symbol, wallet, onConnect, walletBusy, onClose }: { mi
         ) : state === 'done' ? (
           <div className="buy-done">
             <div className="buy-check">✓</div>
-            <p>Swap submitted to Solana.</p>
+            <p>Swap confirmed onchain — you now hold {symbol}.</p>
             <a className="btn primary sm" href={`https://solscan.io/tx/${sig}`} target="_blank" rel="noreferrer">View transaction ↗</a>
           </div>
         ) : (
@@ -965,14 +982,16 @@ function BuyModal({ mint, symbol, wallet, onConnect, walletBusy, onClose }: { mi
                 {quote.routeLabels.length > 0 && <div className="bq-row"><span>Route</span><b>{quote.routeLabels.join(' → ')}</b></div>}
               </div>
             )}
-            {err && <p className="error">Error: {err}</p>}
+            {solBalance != null && <p className="dim sm buy-bal">Wallet balance: {solBalance.toFixed(4)} SOL</p>}
+            {insufficient && <p className="error">Not enough SOL — you have {solBalance!.toFixed(4)}, need about {needed.toFixed(3)} (amount + network fees). Fund your wallet, then buy.</p>}
+            {err && <p className="error">{err}</p>}
             <div className="buy-actions">
               {!quote ? (
                 <button className="btn primary" onClick={getQuote} disabled={state === 'quoting'}>{state === 'quoting' ? 'Getting quote…' : 'Get quote'}</button>
               ) : (
                 <>
-                  <button className="btn ghost sm" onClick={getQuote} disabled={state === 'signing' || state === 'quoting'}>Refresh</button>
-                  <button className="btn primary" onClick={confirm} disabled={state === 'signing'}>{state === 'signing' ? 'Confirm in wallet…' : `Buy ${symbol}`}</button>
+                  <button className="btn ghost sm" onClick={getQuote} disabled={state === 'signing' || state === 'confirming' || state === 'quoting'}>Refresh</button>
+                  <button className="btn primary" onClick={confirm} disabled={state === 'signing' || state === 'confirming' || insufficient}>{state === 'signing' ? 'Confirm in wallet…' : state === 'confirming' ? 'Confirming onchain…' : `Buy ${symbol}`}</button>
                 </>
               )}
             </div>
@@ -1878,6 +1897,7 @@ tr.clickable:hover td{background:var(--bg-elev2);}
 .bq-row{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px;padding:5px 0;}
 .bq-row span{color:var(--text-dim);}
 .bq-row b{font-variant-numeric:tabular-nums;text-align:right;}
+.buy-bal{margin-top:12px;}
 .buy-actions{display:flex;gap:10px;margin-top:16px;justify-content:flex-end;flex-wrap:wrap;}
 .buy-done{text-align:center;padding:10px 0 6px;display:flex;flex-direction:column;align-items:center;gap:12px;}
 .buy-check{width:52px;height:52px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-size:26px;font-weight:800;}
